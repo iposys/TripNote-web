@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>여정노트</title>
+<meta name="description" content="여행 일정·코스 짜기와 여행 기록 (인터넷 없이 동작, 자료는 이 휴대폰 안에만)">
+<meta name="theme-color" content="#0f1626">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./icons/favicon-32.png">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="여정노트">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<header class="top">
+  <button class="icon-btn" id="back" aria-label="뒤로" hidden>‹</button>
+  <img class="app-icon" src="./icons/icon-192.png" alt="" width="28" height="28">
+  <h1 id="title">여정노트</h1>
+  <img class="badge" src="./badge.png" alt="Make by JK" width="96" height="34">
+</header>
+<main id="app" aria-live="polite"><p class="muted pad">불러오는 중…</p></main>
+<div id="sheet" class="sheet" hidden></div>
+<div id="viewer" class="viewer" hidden><img alt="사진"></div>
+<div id="toast" class="toast" hidden></div>
+<input type="file" id="pickImport" hidden>
+<input type="file" id="pickPhotos" accept="image/*" multiple hidden>
+<input type="file" id="pickCamera" accept="image/*" capture="environment" hidden>
+<script src="./core.js"></script>
+<script src="./db.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
