@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>여정노트 개인정보 처리방침</title>
+<meta name="theme-color" content="#0f1626">
+<link rel="icon" type="image/png" href="./icons/favicon-32.png">
+<style>
+  :root { --bg: #0f1626; --panel: #151e32; --border: #2e3c5a; --text: #e5e7eb; --muted: #94a3b8; --a1: #ff7a45; color-scheme: dark; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 6px; color: var(--a1); }
+  p, li { color: var(--text); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  a { color: #ffb08a; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: var(--panel); }
+</style>
+</head>
+<body>
+<main>
+<h1>여정노트 개인정보 처리방침</h1>
+<p class="muted">시행일: 2026-12-05 · 대상: 여정노트(TripNote) PC 프로그램과 휴대폰 웹앱 v1.2.0 이상</p>
+
+<div class="box">
+  <b>한 줄 요약</b> — 여정노트에는 서버가 없습니다. 여행 자료는 <b>내 기기</b>와, 로그인했을 때 <b>내 구글 드라이브의 "여정노트" 폴더</b>에만 저장됩니다.
+  만든 사람은 여러분의 자료를 받거나 볼 수 없습니다.
+</div>
+
+<h2>1. 다루는 정보</h2>
+<table>
+  <tr><th>정보</th><th>어디에</th><th>왜</th></tr>
+  <tr><td>여행 일정·장소·메모·비용, 여행 사진</td><td>내 기기(PC의 프로그램 폴더, 휴대폰 브라우저 저장소). 드라이브 맞추기를 켜면 내 구글 드라이브 "여정노트" 폴더에도</td><td>여행 계획·기록 기능, PC와 휴대폰 맞추기</td></tr>
+  <tr><td>구글 계정 이메일 주소</td><td>내 기기에만 (PC는 Windows 암호화(DPAPI)로 저장)</td><td>어느 계정으로 맞추는지 화면에 보여 주기</td></tr>
+  <tr><td>구글 접근 토큰</td><td>휴대폰: 메모리에만(저장 안 함). PC: 다시 로그인하지 않도록 오래 쓰는 토큰을 Windows 암호화(DPAPI)로 프로그램 옆 설정 파일에</td><td>내 드라이브에 파일을 읽고 쓰기</td></tr>
+</table>
+<p>위 정보는 만든 사람이나 다른 서버로 보내지 않습니다. 광고·분석 도구를 쓰지 않습니다. 사진은 휴대폰에서 넣을 때 다시 저장하므로 사진 속 위치 정보(EXIF)도 빠집니다.</p>
+
+<h2>2. 구글 드라이브 권한 (drive.file)</h2>
+<p>여정노트가 요청하는 권한은 <code>https://www.googleapis.com/auth/drive.file</code> 하나입니다. 이 권한으로는 <b>여정노트가 만든 파일만</b> 보고 고칠 수 있고, 드라이브의 다른 파일은 볼 수 없습니다.
+여정노트는 내 드라이브 맨 위에 "여정노트" 폴더를 만들고, 그 안에 여행마다 <code>trip_…json</code> 파일과 사진 파일을 둡니다.</p>
+<p>여정노트가 구글 API로 받은 정보의 사용과 다른 앱으로의 전송은 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API 서비스 사용자 데이터 정책</a>(제한적 사용 요구사항 포함)을 따릅니다.
+받은 정보는 PC와 휴대폰 사이의 여행 맞추기에만 쓰고, 사람이 읽지 않으며, 다른 곳에 팔거나 넘기지 않습니다.</p>
+
+<h2>3. 다른 인터넷 서비스 (PC 프로그램)</h2>
+<ul>
+  <li>"구글 지도 링크로 장소 넣기"를 쓸 때만: 구글 짧은 링크 주소 풀기, 좌표로 주소 찾기(카카오 로컬 API — 내가 키를 넣었을 때, 또는 OpenStreetMap Nominatim). 보내는 것은 링크와 좌표뿐입니다.</li>
+  <li>지도 열기·길찾기 버튼은 네이버·카카오·구글 지도 페이지(또는 구글 지도 앱)를 엽니다. 그 뒤는 각 서비스의 방침을 따릅니다.</li>
+</ul>
+
+<h2>4. 지우기·권한 거두기</h2>
+<ul>
+  <li>여정노트에서 여행을 지우면 기기와 드라이브(맞춘 뒤)에서 그 여행의 내용과 사진이 지워집니다(지웠다는 작은 표시만 남음).</li>
+  <li>드라이브의 "여정노트" 폴더를 직접 지워도 됩니다(기기 안 자료는 남음).</li>
+  <li>로그아웃하면 그 기기에서 토큰을 지우고 구글에 권한 철회를 요청합니다. 언제든 <a href="https://myaccount.google.com/permissions">구글 계정 → 보안 → 내 계정에 액세스할 수 있는 앱</a>에서 여정노트의 권한을 거둘 수 있습니다.</li>
+  <li>PC: 프로그램 옆 <code>TripNoteData</code> 폴더와 <code>TripNote.settings.json</code>을 지우면 모두 지워집니다. 휴대폰: 브라우저(또는 홈 화면 앱)의 사이트 데이터를 지우면 모두 지워집니다.</li>
+</ul>
+
+<h2>5. 어린이</h2>
+<p>여정노트는 어린이를 대상으로 하지 않으며, 나이 등 신원 정보를 받지 않습니다.</p>
+
+<h2>6. 문의·바뀐 내용</h2>
+<p>문의는 <a href="https://github.com/iposys/TripNote-web/issues">GitHub 문의 게시판(Issues)</a>에 남겨 주세요. 이 방침이 바뀌면 이 페이지에 날짜와 함께 고칩니다.</p>
+<p class="muted">Make by JK · <a href="./">여정노트 웹앱으로</a></p>
+</main>
+</body>
+</html>

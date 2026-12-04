@@ -19,31 +19,53 @@
   DB.prototype.tx = function (stores, mode) { return this.open().then(function (db) { return db.transaction(stores, mode); }); };
   function done(t) { return new Promise(function (ok, no) { t.oncomplete = function () { ok(); }; t.onerror = function () { no(t.error); }; t.onabort = function () { no(t.error || new Error('저장 취소됨')); }; }); }
 
-  DB.prototype.allTrips = function () {
+  // withDeleted=false: 지운 여행(지움 표시)은 뺀다
+  DB.prototype.allTrips = function (withDeleted) {
     return this.tx(['trips'], 'readonly').then(function (t) { return req(t.objectStore('trips').getAll()); }).then(function (rows) {
       var list = [];
-      rows.forEach(function (r) { try { list.push(TN.fromJson(r.json)); } catch (e) { console.warn('읽지 못한 여행', r.id, e); } });
+      rows.forEach(function (r) { try { var d = TN.fromJson(r.json); if (withDeleted || !d.trip.deleted) list.push(d); } catch (e) { console.warn('읽지 못한 여행', r.id, e); } });
       return list.sort(function (a, b) { return TN.cmp(a.trip.start, b.trip.start) || TN.cmp(a.trip.name, b.trip.name); });
     });
   };
   DB.prototype.getTrip = function (id) {
     return this.tx(['trips'], 'readonly').then(function (t) { return req(t.objectStore('trips').get(id)); }).then(function (r) { return r ? TN.fromJson(r.json) : null; });
   };
+  // 저장: 저장소에 있는 내용과 합친 뒤 쓴다(드라이브 맞추기가 받아 온 고침과 화면의 고침이 둘 다 남게).
+  // 실제로 쓴 내용을 돌려준다. 지움 표시가 이기면 내용은 비운다.
   DB.prototype.saveTrip = function (d) {
-    var json = TN.toJson(d);
-    return this.tx(['trips'], 'readwrite').then(function (t) { t.objectStore('trips').put({ id: d.trip.id, json: json }); return done(t); });
+    var self = this, saved = null, dropped = [];
+    return this.tx(['trips'], 'readwrite').then(function (t) {
+      var st = t.objectStore('trips'), g = st.get(d.trip.id);
+      g.onsuccess = function () {
+        var cur = null;
+        if (g.result) { try { cur = TN.fromJson(g.result.json); } catch (e) { cur = null; } }
+        saved = cur ? TN.merge(cur, d) : TN.fromJson(TN.toJson(d));
+        if (saved.trip.deleted) { dropped = TN.usedPhotos(saved); saved = TN.tombstone(saved.trip); }
+        st.put({ id: saved.trip.id, json: TN.toJson(saved) });
+      };
+      return done(t);
+    }).then(function () { return dropped.length ? self.cleanPhotos(dropped).then(function () { return saved; }) : saved; });
   };
-  // 여행 지우기: 다른 여행이 쓰지 않는 사진도 지운다
-  DB.prototype.deleteTrip = function (id) {
+  // 지운 여행의 사진 중 다른 여행이 쓰지 않는 것만 지운다
+  DB.prototype.cleanPhotos = function (names) {
     var self = this;
     return self.allTrips().then(function (all) {
-      var mine = {}, others = {};
-      all.forEach(function (d) { TN.usedPhotos(d).forEach(function (p) { (d.trip.id === id ? mine : others)[p] = 1; }); });
-      return self.tx(['trips', 'photos'], 'readwrite').then(function (t) {
-        t.objectStore('trips').delete(id);
-        Object.keys(mine).forEach(function (p) { if (!others[p]) t.objectStore('photos').delete(p); });
+      var used = {};
+      all.forEach(function (d) { TN.usedPhotos(d).forEach(function (p) { used[p] = 1; }); });
+      return self.tx(['photos'], 'readwrite').then(function (t) {
+        var st = t.objectStore('photos');
+        names.forEach(function (name) { if (!used[name]) st.delete(name); });
         return done(t);
       });
+    });
+  };
+  // 여행 지우기: 사진·기록은 지우고, 드라이브 맞추기에서 되살아나지 않게 "지움 표시"만 남긴다
+  DB.prototype.deleteTrip = function (id) {
+    var self = this;
+    return self.getTrip(id).then(function (d) {
+      if (!d) return;
+      d.trip.deleted = true; d.trip.updated = TN.now();
+      return self.saveTrip(d);
     });
   };
   DB.prototype.getPhoto = function (name) {
@@ -98,10 +120,10 @@
           });
         });
       }, Promise.resolve()).then(function () { return self.getTrip(inc.trip.id); }).then(function (cur) {
+        if (cur && cur.trip.deleted) { cur = null; inc.trip.deleted = false; inc.trip.updated = TN.now(); }   // 지운 여행을 다시 가져오면 되살린다
         res.merged = !!cur;
-        res.doc = cur ? TN.merge(cur, inc) : inc;
-        return self.saveTrip(res.doc);
-      }).then(function () { return res; });
+        return self.saveTrip(cur ? TN.merge(cur, inc) : inc);
+      }).then(function (saved) { res.doc = saved; return res; });
     });
   };
 

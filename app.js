@@ -1,7 +1,7 @@
-/* 여정노트 웹앱 화면. 자료는 이 휴대폰 안(IndexedDB)에만 저장한다. */
+/* 여정노트 웹앱 화면. 자료는 이 휴대폰 안(IndexedDB)에 저장하고, 로그인하면 내 구글 드라이브와 맞춘다(drive.js). */
 (function () {
   'use strict';
-  var TN = window.TN, db = new window.TNDB('tripnote');
+  var TN = window.TN, db = new window.TNDB('tripnote'), sync = new window.TNSync(db);
   var $app = document.getElementById('app'), $title = document.getElementById('title'), $back = document.getElementById('back');
   var $sheet = document.getElementById('sheet'), $viewer = document.getElementById('viewer'), $toast = document.getElementById('toast');
   var photoUrls = {}, depth = 0, renderSeq = 0;
@@ -30,7 +30,48 @@
       photoUrl(img.getAttribute('data-photo')).then(function (u) { if (u) img.src = u; else img.alt = '사진 없음'; });
     });
   }
-  function save(d) { return db.saveTrip(d).then(function () { persist(); }); }
+  function save(d) { return db.saveTrip(d).then(function () { persist(); sync.schedule(); }); }
+
+  // ---------- 구글 드라이브 맞추기 (첫 화면 카드) ----------
+  function syncCard() {
+    var h = '<div class="card sync" id="sync">';
+    if (!sync.configured()) h += '<div class="small muted">구글 드라이브 맞추기: 설정 전 — PC와는 .tripnote 파일(가져오기·내보내기)로 주고받으세요.</div>';
+    else if (!sync.state.on) h += '<div class="row"><div class="grow small"><b>구글 드라이브로 PC와 맞추기</b><br><span class="muted">내 구글 계정으로 로그인하면 PC 여정노트와 같은 여행(일정·사진·메모)을 봅니다. 여정노트가 만든 파일만 봅니다.</span></div>' +
+      '<button class="btn primary" id="gsign">구글 로그인</button></div><div class="small muted"><a href="./privacy.html">개인정보 처리방침</a></div>';
+    else h += '<div class="row"><div class="grow small"><b>' + esc(sync.state.email || '구글 계정') + '</b><br><span class="muted" id="slabel">' + esc(sync.label()) + '</span></div>' +
+      '<button class="btn primary" id="gsync"' + (sync.busy ? ' disabled' : '') + '>맞추기</button><button class="btn" id="gmore" aria-label="맞추기 설정">⋯</button></div>';
+    return h + '</div>';
+  }
+  function bindSync() {
+    var b;
+    if ((b = document.getElementById('gsign'))) b.onclick = function () {
+      sync.signIn(true).then(function () { return sync.syncNow(false); }).then(afterSync).catch(function (e) { toast(e.message, 5000); });
+    };
+    if ((b = document.getElementById('gsync'))) b.onclick = function () { sync.syncNow(true).then(afterSync).catch(function (e) { toast(e.message, 5000); }); };
+    if ((b = document.getElementById('gmore'))) b.onclick = function () {
+      sheet('구글 드라이브 맞추기 · ' + (sync.state.email || ''), [
+        { label: sync.state.auto ? '저장할 때 자동 맞추기 끄기' : '저장할 때 자동 맞추기 켜기', run: function () { sync.setAuto(!sync.state.auto); toast(sync.state.auto ? '자동 맞추기를 켰습니다' : '자동 맞추기를 껐습니다'); } },
+        { label: '계정 바꾸기', run: function () { if (confirm('지금 계정에서 로그아웃할까요?\n다른 계정으로 로그인해 맞추면 이 휴대폰의 여행이 새 계정 드라이브에도 올라갑니다.')) { sync.signOut(); toast('[구글 로그인]으로 다른 계정에 로그인하세요', 4000); } } },
+        { label: '로그아웃', cls: 'danger', run: function () { if (confirm('구글 드라이브 맞추기에서 로그아웃할까요?\n이 휴대폰의 여행과 드라이브 파일은 그대로 남습니다.')) sync.signOut(); } },
+        { label: '개인정보 처리방침', href: './privacy.html' }
+      ]);
+    };
+  }
+  function afterSync(r) {
+    if (!r) return;
+    toast('맞췄습니다: 여행 ' + r.trips + '개 · 받음 ' + r.tripsDown + ' · 올림 ' + r.tripsUp + ' · 사진 ' + r.photosDown + '↓ ' + r.photosUp + '↑' + (r.errors.length ? '\n문제: ' + r.errors.slice(0, 3).join(' / ') : ''), 4000);
+  }
+  sync.onchange = function () {
+    var c = document.getElementById('sync');
+    if (c) { c.outerHTML = syncCard(); bindSync(); }
+  };
+  // 다른 기기의 고침을 받았으면 목록·여행 화면만 다시 그린다(입력 중인 장소·기록 화면은 건드리지 않음)
+  sync.onresult = function (r) {
+    if (!r.changed.length) return;
+    var h = location.hash.replace(/^#/, '') || '/';
+    if (h === '/' || /^\/trip\//.test(h)) route();
+  };
+  window.addEventListener('online', function () { sync.schedule(); });
   function download(name, blob) {
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = name;
@@ -82,7 +123,7 @@
     $title.textContent = '여정노트'; $back.hidden = true;
     return db.allTrips().then(function (list) {
       if (seq !== renderSeq) return;
-      var h = '';
+      var h = syncCard();
       if (!list.length) h += '<div class="empty">아직 여행이 없습니다.<br>[+ 새 여행]으로 시작하거나,<br>PC에서 내보낸 .tripnote 파일을 [가져오기] 하세요.</div>';
       list.forEach(function (d) {
         var n = TN.dates(d).length;
@@ -90,12 +131,16 @@
           esc(d.trip.start.replace(/-/g, '.')) + (n > 1 ? ' ~ ' + esc(d.trip.end.replace(/-/g, '.')) : '') + ' · ' + n + '일 · 장소 ' +
           TN.dates(d).reduce(function (s, x) { return s + TN.placesOf(d, x).length; }, 0) + '곳 · 사진 ' + TN.photoCount(d) + '장</div></div>';
       });
-      h += '<div class="notice">사진·기록은 <b>이 휴대폰 안에만</b> 저장됩니다(서버·로그인 없음). 휴대폰을 바꾸거나 앱을 지우기 전에, 여행 화면의 [더보기 → 내보내기]로 백업해 두세요.</div>';
+      h += sync.state.on && sync.configured()
+        ? '<div class="notice">여행·사진·기록은 <b>이 휴대폰</b>과 <b>내 구글 드라이브의 "여정노트" 폴더</b>에만 저장됩니다(여정노트 서버 없음). 인터넷이 없어도 휴대폰 안에서 그대로 쓰고, 연결되면 맞춥니다.</div>'
+        : '<div class="notice">사진·기록은 <b>이 휴대폰 안에만</b> 저장됩니다(서버 없음). 휴대폰을 바꾸거나 앱을 지우기 전에, 여행 화면의 [더보기 → 내보내기]로 백업해 두세요.</div>';
       h += '<div class="fab-row"><button class="btn" id="imp">가져오기</button><button class="btn primary" id="new">+ 새 여행</button></div>';
       $app.innerHTML = h;
       $app.onclick = function (e) { var c = e.target.closest('[data-trip]'); if (c) go('#/trip/' + c.getAttribute('data-trip') + '/0'); };
       document.getElementById('new').onclick = function () { go('#/edit/new'); };
       document.getElementById('imp').onclick = importFlow;
+      bindSync();
+      if (sync.configured() && navigator.onLine !== false) sync.loadGis().catch(function () {});   // 로그인 버튼을 바로 쓸 수 있게 미리
     });
   }
 
@@ -109,7 +154,7 @@
           .then(function (r) { last = r.doc.trip.id; msgs.push(f.name + ': ' + (r.merged ? '있던 여행에 합침' : '새 여행') + ', 새 사진 ' + r.photosAdded + '장'); })
           .catch(function (e) { msgs.push(f.name + ': 실패 — ' + e.message); });
       }, Promise.resolve()).then(function () {
-        persist(); toast(msgs.join('\n'), 5000);
+        persist(); sync.schedule(); toast(msgs.join('\n'), 5000);
         if (last) go('#/trip/' + last + '/0'); else route();
       });
     }).catch(fail);
@@ -140,11 +185,11 @@
   }
 
   // ---------- 화면: 여행(날짜별 코스) ----------
-  function renderTrip(seq, id, dayIdx) {
+  function renderTrip(seq, id, dayIdx, q) {
     $back.hidden = false;
     return db.getTrip(id).then(function (d) {
       if (seq !== renderSeq) return;
-      if (!d) { replace('#/'); return; }
+      if (!d || d.trip.deleted) { replace('#/'); return; }
       var ds = TN.dates(d), di = Math.max(0, Math.min(ds.length - 1, dayIdx | 0)), date = ds[di];
       $title.textContent = d.trip.name || '(이름 없음)';
       var places = date ? TN.placesOf(d, date) : [], day = date ? TN.findDay(d, date) : null;
@@ -152,6 +197,7 @@
         '일 · 예상 ' + won(TN.totalCost(d)) + ' · 사진 ' + TN.photoCount(d) + '장</div><button class="btn" id="more">더보기 ▾</button></div>';
       h += '<div class="days" id="days">' + ds.map(function (x, i) { return '<button class="chip' + (i === di ? ' on' : '') + '" data-day="' + i + '">' + esc(TN.dateLabel(x, i)) + '</button>'; }).join('') + '</div>';
       h += '<input class="t" id="dm" placeholder="이 날 메모 (예: 렌터카 9시 인수)" value="' + esc(day ? day.memo : '') + '">';
+      h += '<button class="btn app-route" id="approute"' + (places.length > 1 ? '' : ' disabled') + '>구글 지도 앱으로 ' + (di + 1) + '일차 전체 경로 <span class="muted">(장소 ' + places.length + '곳, 순서대로)</span></button>';
       h += '<h2>코스 · ' + places.length + '곳 · ' + won(date ? TN.costOf(d, date) : 0) + '</h2><div id="list">';
       places.forEach(function (p, i) {
         var sub = [TN.kindName(p.kind)]; if (p.time) sub.push(p.time); if (p.cost) sub.push(won(p.cost)); if (p.address) sub.push(p.address);
@@ -185,6 +231,12 @@
         save(d).then(function () { go('#/place/' + id + '/' + p.id + '?new=1'); }).catch(fail);
       };
       document.getElementById('route').onclick = function () { openRoute(places); };
+      document.getElementById('approute').onclick = function () { openAppRoute(places, id, di); };
+      if (/noapp=1/.test(q || '')) {   // 안드로이드: 구글 지도 앱이 없어 크롬이 이 주소로 돌아옴 → 기존 길찾기
+        history.replaceState(null, '', '#/trip/' + id + '/' + di);
+        toast('구글 지도 앱이 없어 브라우저 길찾기(구간 나눔)로 엽니다', 4000);
+        openRoute(places, true);
+      }
       document.getElementById('addNote').onclick = function () { go('#/note/' + id + '/' + encodeURIComponent('day:' + date)); };
       document.getElementById('more').onclick = function () { tripMenu(d, date, di); };
       enableDrag(document.getElementById('list'), function (from, to) { if (TN.movePlace(d, date, from, to)) save(d).then(route).catch(fail); });
@@ -192,12 +244,41 @@
   }
 
   // 구글 길찾기: 휴대폰 브라우저는 경유지 3개까지라 넘으면 구간으로 나눈다(앞 구간 도착지 = 다음 구간 출발지)
-  function openRoute(places) {
+  // 구글 지도 앱으로 하루 전체 경로 (v1.2.0): 앱은 경유지 9개(장소 11곳)까지 한 번에. 넘을 때만 구간을 나눈다.
+  // 안드로이드: intent(앱이 없으면 크롬이 fallback 주소 = 이 화면 ?noapp=1 → 기존 길찾기). 아이폰: comgooglemapsurl:// (앱이 안 열리면 기존 길찾기).
+  function platform() {
+    var ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'android';
+    if (/iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+    return 'other';
+  }
+  function openAppRoute(places, id, di) {
+    var pf = platform(), fb = location.href.split('#')[0] + '#/trip/' + id + '/' + di + '?noapp=1';
+    var links = TN.appRoute(places, pf, fb);
+    openAppRoute.last = links;   // 시험용
+    if (!links.length) return;
+    function open(u) {
+      if (pf === 'other') { window.open(u, '_blank', 'noopener'); return; }
+      location.href = u;
+      if (pf === 'ios') setTimeout(function () {
+        if (document.visibilityState === 'visible') { toast('구글 지도 앱이 열리지 않아 브라우저 길찾기(구간 나눔)로 엽니다', 4000); openRoute(places, true); }
+      }, 2000);
+    }
+    if (links.length === 1) { open(links[0]); return; }
+    var pts = places.filter(function (p) { return p.lat && p.lng || p.address.trim() || p.name.trim(); }), per = TN.APP_WAYPOINTS + 1;
+    sheet('장소가 ' + pts.length + '곳이라 ' + links.length + '구간으로 나눴습니다(구글 지도 앱은 한 번에 ' + (TN.APP_WAYPOINTS + 2) + '곳까지). 차례로 여세요.', links.map(function (u, k) {
+      var s = k * per, e = Math.min(pts.length - 1, s + per);
+      return { label: '구간 ' + (k + 1) + ': ' + (s + 1) + '. ' + pts[s].name + ' → ' + (e + 1) + '. ' + pts[e].name, run: function () { open(u); } };
+    }));
+  }
+
+  // asSheet: 한 구간이어도 목록으로 보여 줌(누를 때 열기 — 팝업 차단 피함)
+  function openRoute(places, asSheet) {
     var links = TN.directions(places, TN.MOBILE_WAYPOINTS);
     if (!links.length) return;
-    if (links.length === 1) { window.open(links[0], '_blank', 'noopener'); return; }
+    if (links.length === 1 && !asSheet) { window.open(links[0], '_blank', 'noopener'); return; }
     var pts = places.filter(function (p) { return p.lat && p.lng || p.address.trim() || p.name.trim(); }), per = TN.MOBILE_WAYPOINTS + 1;
-    sheet('장소가 많아 ' + links.length + '구간으로 나눴습니다. 차례로 여세요.', links.map(function (u, k) {
+    sheet(links.length > 1 ? '장소가 많아 ' + links.length + '구간으로 나눴습니다. 차례로 여세요.' : '브라우저 구글 길찾기', links.map(function (u, k) {
       var s = k * per, e = Math.min(pts.length - 1, s + per);
       return { label: '구간 ' + (k + 1) + ': ' + (s + 1) + '. ' + pts[s].name + ' → ' + (e + 1) + '. ' + pts[e].name, href: u };
     }));
@@ -213,7 +294,7 @@
       { label: '구글 내 지도용 KML (' + (di + 1) + '일차만)', run: function () { exportGoogle(d, [date], 'kml', '_' + (di + 1) + '일차'); } },
       { label: '여행 지우기', cls: 'danger', run: function () {
         if (!confirm("'" + d.trip.name + "' 여행과 사진·기록을 이 휴대폰에서 지울까요?\n(먼저 내보내기 해 두면 다시 가져올 수 있습니다)")) return;
-        db.deleteTrip(d.trip.id).then(function () { replace('#/'); }).catch(fail);
+        db.deleteTrip(d.trip.id).then(function () { sync.schedule(); replace('#/'); }).catch(fail);
       } }
     ]);
   }
@@ -358,7 +439,7 @@
     $back.hidden = false;
     return db.getTrip(id).then(function (d) {
       if (seq !== renderSeq) return;
-      if (!d) { replace('#/'); return; }
+      if (!d || d.trip.deleted) { replace('#/'); return; }
       var what = target.indexOf('place:') === 0 ? (TN.findPlace(d, target.slice(6)) || { name: '?' }).name : TN.dateLabel(target.slice(4), TN.dates(d).indexOf(target.slice(4)));
       $title.textContent = '기록: ' + what;
       var pending = [];
@@ -399,7 +480,7 @@
     var a = h.split('/').filter(Boolean), p;
     if (!a.length) p = renderHome(seq);
     else if (a[0] === 'edit') p = renderEdit(seq, a[1] || 'new');
-    else if (a[0] === 'trip') p = renderTrip(seq, a[1], +a[2] || 0);
+    else if (a[0] === 'trip') p = renderTrip(seq, a[1], +a[2] || 0, q);
     else if (a[0] === 'place') p = renderPlace(seq, a[1], a[2], /new=1/.test(q));
     else if (a[0] === 'note') p = renderNote(seq, a[1], decodeURIComponent(a[2] || ''));
     else p = renderHome(seq);
@@ -411,7 +492,7 @@
     replace(a[0] === 'place' || a[0] === 'note' || (a[0] === 'edit' && a[1] !== 'new') ? '#/trip/' + a[1] + '/0' : '#/');
   };
   window.addEventListener('hashchange', route);
-  window.TNAPP = { db: db, route: route, openRoute: openRoute, addFiles: function (f) { return renderNote.addFiles && renderNote.addFiles(f); } };
+  window.TNAPP = { db: db, sync: sync, route: route, openRoute: openRoute, openAppRoute: openAppRoute, addFiles: function (f) { return renderNote.addFiles && renderNote.addFiles(f); } };
   route();
 
   // 인터넷 없이 열리게: 서비스 워커가 앱 파일을 저장

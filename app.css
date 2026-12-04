@@ -81,3 +81,10 @@ textarea.t { min-height: 84px; resize: vertical; }
 .viewer img { max-width: 100%; max-height: 100%; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 80px); background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; z-index: 12; max-width: 90vw; }
 .empty { text-align: center; color: var(--muted); padding: 30px 0; }
+/* v1.2.0: 구글 드라이브 맞추기 카드, 구글 지도 앱 전체 경로 버튼 */
+.card.sync { background: var(--panel); border: 1px solid var(--border); }
+.card.sync .row { flex-wrap: nowrap; }
+.card.sync a { color: var(--muted); }
+.btn.app-route { width: 100%; margin: 10px 0 2px; border: 1px solid var(--a1); background: var(--panel); font-weight: 700; flex-wrap: wrap; }
+.btn.app-route .muted { font-weight: 400; font-size: 13px; }
+.card.sync .btn { white-space: nowrap; }

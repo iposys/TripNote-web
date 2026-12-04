@@ -244,6 +244,21 @@
     }
     return r;
   }
+  // 지운 여행의 "지움 표시": 여행 정보만 남기고 내용은 비운다 (src\Model.cs Tombstone과 같음)
+  function tombstone(t) { return { trip: { id: t.id, name: t.name, start: t.start, end: t.end, updated: t.updated, deleted: true }, days: [], places: [], notes: [] }; }
+
+  // 구글 지도 앱으로 하루 전체 경로 (v1.2.0). 구글 문서: 경유지는 휴대폰 브라우저 3개, 그 밖(앱 포함) 9개까지.
+  // platform: 'android' → intent(앱이 없으면 fallbackUrl로), 'ios' → comgooglemapsurl://, 그 밖 → https 주소 그대로
+  var APP_WAYPOINTS = 9;
+  function appRoute(places, platform, fallbackUrl) {
+    return directions(places, APP_WAYPOINTS).map(function (u) {
+      var rest = u.replace(/^https:\/\//, '');
+      if (platform === 'android') return 'intent://' + rest + '#Intent;scheme=https;package=com.google.android.apps.maps;' +
+        (fallbackUrl ? 'S.browser_fallback_url=' + encodeURIComponent(fallbackUrl) + ';' : '') + 'end';
+      if (platform === 'ios') return 'comgooglemapsurl://' + rest;
+      return u;
+    });
+  }
   function n0(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function csvCell(s) { s = s || ''; return /[,"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   function myMapsCsv(d, ds) {
@@ -363,7 +378,7 @@
   }
 
   global.TN = {
-    KINDS: KINDS, KIND_NAMES: KIND_NAMES, PHOTO_RX: PHOTO_RX, ID_RX: ID_RX, PC_WAYPOINTS: PC_WAYPOINTS, MOBILE_WAYPOINTS: MOBILE_WAYPOINTS,
+    KINDS: KINDS, KIND_NAMES: KIND_NAMES, PHOTO_RX: PHOTO_RX, ID_RX: ID_RX, PC_WAYPOINTS: PC_WAYPOINTS, MOBILE_WAYPOINTS: MOBILE_WAYPOINTS, APP_WAYPOINTS: APP_WAYPOINTS, appRoute: appRoute, tombstone: tombstone,
     setClock: function (f) { clock = f; }, now: now, uuid: uuid, kindName: kindName, cmp: cmp, n0: n0,
     toJson: toJson, fromJson: fromJson, merge: merge, normalize: normalize,
     dates: dates, dateLabel: dateLabel, parseDate: parseDate, checkTripInfo: checkTripInfo,
