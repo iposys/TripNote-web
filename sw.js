@@ -1,5 +1,5 @@
 /* 여정노트 서비스 워커: 앱 파일을 휴대폰에 저장해 인터넷 없이 열리게 한다. 자료(여행·사진)는 IndexedDB에 있고 여기서 다루지 않는다. */
-var CACHE = 'tripnote-1.2.0';
+var CACHE = 'tripnote-1.2.1';
 var FILES = ['./', './index.html', './app.css', './config.js', './core.js', './db.js', './drive.js', './app.js', './privacy.html', './manifest.webmanifest', './badge.png',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 
