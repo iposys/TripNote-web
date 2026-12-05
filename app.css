@@ -51,7 +51,7 @@ h2 { font-size: 15px; color: var(--muted); margin: 20px 0 8px; font-weight: 600;
 .place .sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .updown { display: flex; flex-direction: column; }
 .updown button { background: none; border: 0; color: var(--muted); padding: 0 8px; font-size: 13px; line-height: 20px; cursor: pointer; }
-.handle { flex: none; width: 40px; height: 44px; display: grid; place-items: center; color: var(--muted); font-size: 20px; touch-action: none; cursor: grab; user-select: none; }
+.handle { flex: none; position: relative; width: 44px; height: 44px; display: grid; place-items: center; color: var(--muted); font-size: 20px; touch-action: none; cursor: grab; user-select: none; }
 label.f { display: block; margin: 12px 0 4px; color: var(--muted); font-size: 13px; font-weight: 600; }
 input.t, textarea.t, select.t {
   width: 100%; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-height: 44px; outline: none;
@@ -96,3 +96,16 @@ textarea.t { min-height: 84px; resize: vertical; }
 .card.paste .btn, .card.share-banner .btn { white-space: nowrap; }
 pre.raw { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: var(--panel); padding: 8px; border-radius: 8px; }
 details { margin-top: 14px; }
+/* v1.3.2: 손잡이 톡 → 지도 보기 (손잡이 44×44, 오른쪽 아래 작은 지도 핀) */
+.handle .pin { position: absolute; right: 5px; bottom: 5px; width: 9px; height: 12px; fill: var(--a1); pointer-events: none; }
+.handle .pin circle { fill: var(--panel2); }
+.sheet .mapbox h3 { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 16px; }
+.sheet .mapbox h3 .num { width: 26px; height: 26px; font-size: 13px; }
+.mini { position: relative; height: 160px; margin: 10px 0 6px; border-radius: 10px; overflow: hidden; background: var(--border); }
+.mini .tiles img { position: absolute; width: 256px; height: 256px; max-width: none; }
+.mini .mpin { position: absolute; left: 50%; top: 50%; width: 22px; height: 30px; margin: -30px 0 0 -11px; fill: var(--a2); filter: drop-shadow(0 1px 2px #0008); }
+.mini .mpin circle { fill: #fff; }
+.mini .osm { position: absolute; right: 0; bottom: 0; font-size: 11px; padding: 1px 6px; background: #fffc; color: #333; text-decoration: none; border-top-left-radius: 6px; }
+.mini-off { margin: 8px 0; }
+.sheet .mapbox .maps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0 4px; }
+.sheet .mapbox .maps .btn { width: auto; margin: 0; justify-content: center; padding: 0 6px; white-space: nowrap; }

@@ -244,6 +244,20 @@
     }
     return r;
   }
+  // v1.3.2 지도 보기 미리보기: OSM 타일(키 없음) n×n장을 붙여 좌표가 가운데 오게 한다. 반환: 타일 주소와 상자 안 위치(px)
+  function osmTiles(lat, lng, z, w, h, n) {
+    z = z || 16; w = w || 320; h = h || 160; n = n || 3;
+    var s = Math.pow(2, z), la = Math.max(-85.05, Math.min(85.05, +lat)) * Math.PI / 180;
+    var fx = ((+lng + 180) / 360) * s, fy = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2 * s;
+    var tx = Math.floor(fx), ty = Math.floor(fy), half = (n - 1) / 2, r = [];
+    for (var j = 0; j < n; j++) for (var i = 0; i < n; i++) {
+      var x = tx - half + i, y = ty - half + j;
+      if (y < 0 || y >= s) continue;
+      r.push({ url: 'https://tile.openstreetmap.org/' + z + '/' + ((x % s) + s) % s + '/' + y + '.png',
+        left: Math.round(w / 2 + (x - fx) * 256), top: Math.round(h / 2 + (y - fy) * 256) });
+    }
+    return r;
+  }
   // 지운 여행의 "지움 표시": 여행 정보만 남기고 내용은 비운다 (src\Model.cs Tombstone과 같음)
   function tombstone(t) { return { trip: { id: t.id, name: t.name, start: t.start, end: t.end, updated: t.updated, deleted: true }, days: [], places: [], notes: [] }; }
 
@@ -531,7 +545,7 @@
     create: create, findDay: findDay, findPlace: findPlace, placesOf: placesOf, dateOfPlace: dateOfPlace, costOf: costOf, totalCost: totalCost,
     notesOf: notesOf, photoCount: photoCount, usedPhotos: usedPhotos, setTripInfo: setTripInfo, addPlace: addPlace, movePlace: movePlace,
     movePlaceToDay: movePlaceToDay, deletePlace: deletePlace, updatePlace: updatePlace, setDayMemo: setDayMemo, addNote: addNote, deleteNote: deleteNote,
-    parseLatLng: parseLatLng, enc: enc, mapUrl: mapUrl, mapQuery: mapQuery, directions: directions, myMapsCsv: myMapsCsv, kml: kml,
+    parseLatLng: parseLatLng, enc: enc, mapUrl: mapUrl, mapQuery: mapQuery, directions: directions, osmTiles: osmTiles, myMapsCsv: myMapsCsv, kml: kml,
     findMapUrl: findMapUrl, isShortMapUrl: isShortMapUrl, isMapsUrl: isMapsUrl, parseMapUrl: parseMapUrl, parseShare: parseShare, guessKind: guessKind,
     koreanOrder: koreanOrder, nominatimSearchUrl: nominatimSearchUrl, memoWithLink: memoWithLink, relayRequestUrl: relayRequestUrl, applyLongUrl: applyLongUrl,
     crc32: crc32, zipWrite: zipWrite, zipRead: zipRead, sha256hex: sha256hex, photoExt: photoExt, utf8: utf8, exportFileName: exportFileName

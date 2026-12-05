@@ -204,7 +204,7 @@
         h += '<div class="place" data-i="' + i + '"><div class="num k-' + p.kind + '">' + (i + 1) + '</div><div class="info" data-open="' + esc(p.id) + '"><div class="name">' +
           esc(p.name || '(이름 없음)') + '</div><div class="sub">' + esc(sub.join(' · ')) + '</div></div>' +
           '<div class="updown"><button data-up="' + i + '" aria-label="위로">▲</button><button data-down="' + i + '" aria-label="아래로">▼</button></div>' +
-          '<div class="handle" aria-label="끌어서 순서 바꾸기">≡</div></div>';
+          '<div class="handle" role="button" aria-label="누르면 지도, 끌면 순서 바꾸기" title="누르면 지도 · 끌면 순서 바꾸기">≡' + PIN_SVG + '</div></div>';
       });
       if (!places.length) h += '<div class="empty">이 날 장소가 없습니다.</div>';
       h += '</div><div class="row"><button class="btn primary grow" id="add">+ 장소</button><button class="btn grow" id="route"' + (places.length ? '' : ' disabled') + '>구글 길찾기</button></div>';
@@ -239,7 +239,8 @@
       }
       document.getElementById('addNote').onclick = function () { go('#/note/' + id + '/' + encodeURIComponent('day:' + date)); };
       document.getElementById('more').onclick = function () { tripMenu(d, date, di); };
-      enableDrag(document.getElementById('list'), function (from, to) { if (TN.movePlace(d, date, from, to)) save(d).then(route).catch(fail); });
+      enableDrag(document.getElementById('list'), function (from, to) { if (TN.movePlace(d, date, from, to)) save(d).then(route).catch(fail); },
+        function (i) { if (places[i]) mapSheet(places[i], i); });
     });
   }
 
@@ -319,18 +320,28 @@
   }
 
   // 손잡이(≡)를 끌어 순서 바꾸기 (손가락·마우스 공통 포인터 이벤트)
-  function enableDrag(list, done) {
+  // v1.3.2: 손가락(touch·pen)으로 톡 누르기만 하면(TAP_SLOP px 안에서, TAP_MS 안에 뗌) onTap → 지도 보기. 한 번이라도 TAP_SLOP을 넘으면 끌기(놓아도 팝업 없음).
+  var TAP_SLOP = 10, TAP_MS = 500;
+  var PIN_SVG = '<svg class="pin" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0C2.7 0 0 2.6 0 5.9 0 10.3 6 16 6 16s6-5.7 6-10.1C12 2.6 9.3 0 6 0z"/><circle cx="6" cy="6" r="2.2"/></svg>';
+  function enableDrag(list, done, onTap) {
     if (!list) return;
     list.addEventListener('pointerdown', function (e) {
       var h = e.target.closest('.handle'); if (!h) return;
+      if (e.isPrimary === false) return;
       var row = h.closest('.place'), rows = Array.prototype.slice.call(list.querySelectorAll('.place'));
-      var from = rows.indexOf(row), startY = e.clientY, to = from;
+      var from = rows.indexOf(row), startX = e.clientX, startY = e.clientY, to = from, t0 = Date.now(), dragging = false;
+      var finger = e.pointerType === 'touch' || e.pointerType === 'pen';
       var mids = rows.map(function (r) { var b = r.getBoundingClientRect(); return b.top + b.height / 2; }), hgt = row.getBoundingClientRect().height + 8;
-      row.classList.add('dragging');
+      if (!finger) { dragging = true; row.classList.add('dragging'); }   // 마우스는 지금처럼 바로 끌기
       try { h.setPointerCapture(e.pointerId); } catch (x) { /* 시험용 가짜 이벤트 */ }
       e.preventDefault();
       function onMove(ev) {
+        if (ev.pointerId !== e.pointerId) return;
         var dy = ev.clientY - startY, y = mids[from] + dy;
+        if (!dragging) {
+          if (Math.abs(ev.clientX - startX) <= TAP_SLOP && Math.abs(dy) <= TAP_SLOP) return;   // 손 떨림: 아직 톡
+          dragging = true; row.classList.add('dragging');
+        }
         row.style.transform = 'translateY(' + dy + 'px)';
         to = 0; for (var i = 0; i < mids.length; i++) if (i !== from && y > mids[i]) to++;
         rows.forEach(function (r, i) {
@@ -339,13 +350,53 @@
           r.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
         });
       }
-      function onUp() {
+      function onUp(ev) {
+        if (ev.pointerId !== e.pointerId) return;
         h.removeEventListener('pointermove', onMove); h.removeEventListener('pointerup', onUp); h.removeEventListener('pointercancel', onUp);
         rows.forEach(function (r) { r.style.transform = ''; r.classList.remove('dragging'); });
-        if (to !== from) done(from, to);
+        if (dragging) { if (to !== from) done(from, to); return; }
+        if (ev.type === 'pointerup' && finger && onTap && Date.now() - t0 <= TAP_MS &&
+          Math.abs(ev.clientX - startX) <= TAP_SLOP && Math.abs(ev.clientY - startY) <= TAP_SLOP) onTap(from);
       }
       h.addEventListener('pointermove', onMove); h.addEventListener('pointerup', onUp); h.addEventListener('pointercancel', onUp);
     });
+  }
+
+  // v1.3.2 지도 보기 팝업: 이름·주소, (좌표 + 인터넷이면) OSM 미리보기, 구글·네이버·카카오 지도, 닫기. 링크 규칙은 장소 화면과 같음.
+  function mapSheet(p, i) {
+    var q = TN.mapQuery(p, true), g = TN.directions([p], TN.PC_WAYPOINTS)[0] || '';
+    var hasLL = !!(p.lat && p.lng), online = navigator.onLine !== false;
+    var h = '<div class="box mapbox"><h3><span class="num k-' + esc(p.kind) + '">' + (i + 1) + '</span> ' + esc(p.name || '(이름 없음)') + '</h3>' +
+      '<div class="small">' + (p.address ? esc(p.address) : '<span class="muted">주소 없음</span>') + '</div>' +
+      (hasLL ? '<div class="small muted">위치 ' + esc(p.lat + ', ' + p.lng) + '</div>' : '');
+    if (hasLL && online) h += '<div class="mini" id="mini"><div class="tiles"></div><svg class="mpin" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0C2.7 0 0 2.6 0 5.9 0 10.3 6 16 6 16s6-5.7 6-10.1C12 2.6 9.3 0 6 0z"/><circle cx="6" cy="6" r="2.2"/></svg>' +
+      '<a class="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></div>';
+    else h += '<div class="small muted mini-off">' + (hasLL ? '인터넷이 없어 지도 미리보기를 생략했습니다.' : '위치(좌표)가 없어 미리보기 없이 이름·주소로 찾습니다.') + '</div>';
+    h += '<div class="maps">' +
+      (g ? '<a class="btn" id="smg" href="' + esc(g) + '" target="_blank" rel="noopener">구글 지도</a>' : '') +
+      (q ? '<a class="btn" id="smn" href="' + esc(TN.mapUrl('naver', q)) + '" target="_blank" rel="noopener">네이버 지도</a>' +
+        '<a class="btn" id="smk" href="' + esc(TN.mapUrl('kakao', q)) + '" target="_blank" rel="noopener">카카오 지도</a>' : '') +
+      (!g && !q ? '<div class="small muted">이름·주소·위치가 없어 지도를 열 수 없습니다.</div>' : '') +
+      '</div><button class="btn" data-close>닫기</button></div>';
+    $sheet.innerHTML = h; $sheet.hidden = false;
+    var opened = Date.now();
+    $sheet.onclick = function (e) {
+      var b = e.target.closest('[data-close],a');
+      if (b && b.tagName === 'A') { if (b.id) setTimeout(function () { $sheet.hidden = true; }, 0); return; }   // 지도를 열면 팝업은 닫는다
+      // 손을 뗀 직후 따라오는 click이 바깥(배경)에 닿아 바로 닫히지 않게 잠깐 무시
+      if ((e.target === $sheet && Date.now() - opened > 400) || b) $sheet.hidden = true;
+    };
+    var mini = document.getElementById('mini');
+    if (mini) {
+      var w = mini.clientWidth || 320, hh = mini.clientHeight || 160, tiles = TN.osmTiles(p.lat, p.lng, 16, w, hh, w > 500 ? 5 : 3), bad = 0;
+      var box = mini.querySelector('.tiles');
+      tiles.forEach(function (t) {
+        var img = document.createElement('img');
+        img.alt = ''; img.width = 256; img.height = 256; img.style.left = t.left + 'px'; img.style.top = t.top + 'px';
+        img.onerror = function () { if (++bad >= Math.ceil(tiles.length / 2)) { mini.hidden = true; } };
+        img.src = t.url; box.appendChild(img);
+      });
+    }
   }
 
   function notesHtml(notes) {
