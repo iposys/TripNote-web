@@ -382,7 +382,23 @@
     return a.split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x && x !== '대한민국' && !/^\d{5}$/.test(x); }).reverse().join(' ');
   }
   function nominatimSearchUrl(q) { return 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=ko&q=' + enc(q); }
-  // 짧은 링크는 브라우저에서 못 풀므로(CORS) 메모 칸에 남겨 둔다. PC 여정노트에서 복사해 넣으면 좌표를 채울 수 있다.
+  // v1.3.1 짧은 링크 중계(relay\worker.js): GET <relayUrl>?u=<짧은 링크> → {ok, url(긴 주소)}. 이름·좌표는 여기서 parseMapUrl로 뽑는다(PC와 같은 규칙).
+  function relayRequestUrl(base, link) {
+    base = str(base).trim(); if (!base || !link) return '';
+    return base.replace(/[?#].*$/, '') + '?u=' + encodeURIComponent(link);
+  }
+  // 중계가 준 긴 주소로 공유 결과(r)를 채운다. 좌표는 링크 것을 쓰고, 이름·주소는 비었을 때만(공유 글의 이름을 그대로 둠). 채운 것이 있으면 true.
+  function applyLongUrl(r, url) {
+    if (!url || isShortMapUrl(url) || !isMapsUrl(url)) return false;
+    var p = parseMapUrl(url); if (p.error && !p.lat && !p.name) return false;
+    var got = false;
+    if (p.lat && p.lng) { r.lat = p.lat; r.lng = p.lng; got = true; }
+    if (!r.name && p.name) { r.name = p.name; got = true; }
+    if (!r.address && p.address) r.address = p.address;
+    if (got) { r.longUrl = url; r.kind = guessKind(r.category) || guessKind(r.name) || 'etc'; if (r.error && r.name) r.error = ''; }
+    return got;
+  }
+  // 짧은 링크를 풀지 못했을 때(중계 없음·실패) 메모 칸에 남겨 둔다. PC 여정노트에서 복사해 넣으면 좌표를 채울 수 있다.
   function memoWithLink(memo, link) {
     memo = memo || '';
     if (!link || memo.indexOf(link) >= 0) return memo;
@@ -517,7 +533,7 @@
     movePlaceToDay: movePlaceToDay, deletePlace: deletePlace, updatePlace: updatePlace, setDayMemo: setDayMemo, addNote: addNote, deleteNote: deleteNote,
     parseLatLng: parseLatLng, enc: enc, mapUrl: mapUrl, mapQuery: mapQuery, directions: directions, myMapsCsv: myMapsCsv, kml: kml,
     findMapUrl: findMapUrl, isShortMapUrl: isShortMapUrl, isMapsUrl: isMapsUrl, parseMapUrl: parseMapUrl, parseShare: parseShare, guessKind: guessKind,
-    koreanOrder: koreanOrder, nominatimSearchUrl: nominatimSearchUrl, memoWithLink: memoWithLink,
+    koreanOrder: koreanOrder, nominatimSearchUrl: nominatimSearchUrl, memoWithLink: memoWithLink, relayRequestUrl: relayRequestUrl, applyLongUrl: applyLongUrl,
     crc32: crc32, zipWrite: zipWrite, zipRead: zipRead, sha256hex: sha256hex, photoExt: photoExt, utf8: utf8, exportFileName: exportFileName
   };
 })(typeof window !== 'undefined' ? window : self);

@@ -439,7 +439,7 @@
         if (r.link && !r.lat) document.getElementById('pm').value = TN.memoWithLink(val('pm'), r.link);
         commit();
         if (r.lat) { say('채웠습니다 (위치는 링크에서).'); return; }
-        if (!r.name && !r.address) { say('짧은 링크만 있어 이름을 알 수 없습니다. 이름이나 주소를 넣어 주세요 (링크는 메모에 남김).'); return; }
+        if (!r.name && !r.address) { say('짧은 링크만 있어 이름을 알 수 없습니다' + (r.relayWhy ? '(' + r.relayWhy + ')' : '') + '. 이름이나 주소를 넣어 주세요 (링크는 메모에 남김).'); return; }
         say('위치 찾는 중…');
         locate({ name: val('pn').trim(), address: val('pa').trim() }).then(function (g) {
           if (renderPlace.commit !== commit) return;   // 다른 화면으로 감
@@ -567,6 +567,26 @@
     });
   }
 
+  // v1.3.1 짧은 링크 풀기: config.js relayUrl의 중계(Cloudflare Worker)가 긴 주소를 돌려주면 그 주소에서 이름·좌표를 채운다.
+  // 설정 없음·오프라인·실패면 r을 그대로 두고(지금 방식: 주소·이름으로 OSM) 이유만 r.relayWhy에 남긴다. 머리글을 더하지 않음(사전 요청 피함).
+  var relay = { fetch: function (u, o) { return fetch(u, o); }, urls: [] };   // 시험에서 가짜로 바꿈
+  function expandShort(r) {
+    var base = (window.TN_CONFIG && window.TN_CONFIG.relayUrl) || '';
+    if (!r.isShort || !r.link || r.lat) return Promise.resolve(r);
+    if (!base) { r.relayWhy = '중계 설정 없음'; return Promise.resolve(r); }
+    if (navigator.onLine === false) { r.relayWhy = '인터넷 없음'; return Promise.resolve(r); }
+    var u = TN.relayRequestUrl(base, r.link); relay.urls.push(u);
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : 0;
+    return relay.fetch(u, ctl ? { signal: ctl.signal } : {}).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (j) {
+        clearTimeout(tm);
+        if (!res.ok || !j || j.ok !== true || typeof j.url !== 'string') { r.relayWhy = (j && typeof j.message === 'string' && j.message.replace(/\.\s*$/, '')) || '링크 풀기 실패(HTTP ' + res.status + ')'; return r; }
+        if (!TN.applyLongUrl(r, j.url)) r.relayWhy = (TN.isMapsUrl(j.url) && TN.parseMapUrl(j.url).error) || '풀린 링크에 장소가 없음';
+        return r;
+      });
+    }).catch(function () { clearTimeout(tm); r.relayWhy = '링크 풀기 연결 실패'; return r; });
+  }
+
   // 화면: 받은 장소 넣기 (안드로이드 공유로 들어오거나 받은 장소 배너에서)
   function renderShare(seq) {
     $back.hidden = false; $title.textContent = '받은 장소 넣기';
@@ -606,6 +626,22 @@
       document.getElementById('sdrop').onclick = function () { if (confirm('받은 장소를 버릴까요?')) { setShare(null); replace('#/'); } };
       var nb = document.getElementById('snew'); if (nb) nb.onclick = function () { go('#/edit/new'); };
       var ok = document.getElementById('sok');
+      // v1.3.1 짧은 링크면 중계로 풀어 이름(비었을 때)·정확한 위치를 채운다. 푸는 동안(최대 8초) [넣기]를 잠깐 막는다.
+      if (r.isShort && !r.lat && (window.TN_CONFIG && window.TN_CONFIG.relayUrl) && navigator.onLine !== false) {
+        if (ok) ok.disabled = true;
+        document.getElementById('sl').textContent = '짧은 링크 푸는 중…';
+        expandShort(r).then(function () {
+          if (seq !== renderSeq) return;
+          var sn = document.getElementById('sn'), sa = document.getElementById('sa');
+          if (!sn.value.trim() && r.name) sn.value = r.name;
+          if (!sa.value.trim() && r.address) sa.value = r.address;
+          if (r.lat && kind === 'etc' && r.kind !== 'etc') document.querySelector('#skinds [data-kind="' + r.kind + '"]').click();
+          document.getElementById('sl').textContent = r.lat ? '위치: ' + r.lat + ', ' + r.lng + ' (링크에서)'
+            : r.longUrl ? '위치: 넣을 때 주소·이름으로 찾습니다 (링크에 좌표 없음, 링크는 메모에 남김)'
+            : '위치: 넣을 때 주소로 찾습니다 (짧은 링크를 풀지 못함: ' + (r.relayWhy || '') + ', 링크는 메모에 남김)';
+          if (ok) ok.disabled = false;
+        });
+      }
       if (ok) ok.onclick = function () {
         var v = { name: document.getElementById('sn').value.trim(), address: document.getElementById('sa').value.trim(), lat: r.lat, lng: r.lng };
         if (!v.name && !v.address) { document.getElementById('ser').textContent = '이름이나 주소를 넣으세요.'; return; }
@@ -641,8 +677,12 @@
       text = (text || '').trim(); if (!text) return;
       var r = TN.parseShare('', text, '');
       if (r.error) { st.textContent = r.error; return; }
-      st.textContent = '채우는 중…';
-      apply(r, function (msg) { st.textContent = msg; });
+      var my = run.seq = (run.seq || 0) + 1;
+      st.textContent = r.isShort ? '짧은 링크 푸는 중…' : '채우는 중…';
+      expandShort(r).then(function (r2) {
+        if (my !== run.seq || !document.body.contains(st)) return;   // 그 사이 다시 붙였거나 다른 화면으로 감
+        apply(r2, function (msg) { st.textContent = msg; });
+      });
     }
     inp.addEventListener('paste', function () { setTimeout(function () { run(inp.value); }, 0); });
     inp.addEventListener('change', function () { run(inp.value); });
@@ -679,7 +719,7 @@
   };
   window.addEventListener('hashchange', route);
   window.TNAPP = { db: db, sync: sync, route: route, openRoute: openRoute, openAppRoute: openAppRoute, addFiles: function (f) { return renderNote.addFiles && renderNote.addFiles(f); },
-    geo: geo, getShare: getShare, setShare: setShare, findCoord: findCoord, paste: function (t) { return bindPaste.run && bindPaste.run(t); } };
+    geo: geo, relay: relay, expandShort: expandShort, getShare: getShare, setShare: setShare, findCoord: findCoord, paste: function (t) { return bindPaste.run && bindPaste.run(t); } };
   takeShareFromUrl();
   route();
 
