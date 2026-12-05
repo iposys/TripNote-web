@@ -123,7 +123,7 @@
     $title.textContent = '여정노트'; $back.hidden = true;
     return db.allTrips().then(function (list) {
       if (seq !== renderSeq) return;
-      var h = syncCard();
+      var h = shareBanner() + syncCard();
       if (!list.length) h += '<div class="empty">아직 여행이 없습니다.<br>[+ 새 여행]으로 시작하거나,<br>PC에서 내보낸 .tripnote 파일을 [가져오기] 하세요.</div>';
       list.forEach(function (d) {
         var n = TN.dates(d).length;
@@ -139,7 +139,7 @@
       $app.onclick = function (e) { var c = e.target.closest('[data-trip]'); if (c) go('#/trip/' + c.getAttribute('data-trip') + '/0'); };
       document.getElementById('new').onclick = function () { go('#/edit/new'); };
       document.getElementById('imp').onclick = importFlow;
-      bindSync();
+      bindSync(); bindShareBanner();
       if (sync.configured() && navigator.onLine !== false) sync.loadGis().catch(function () {});   // 로그인 버튼을 바로 쓸 수 있게 미리
     });
   }
@@ -366,7 +366,7 @@
       if (!p || p.deleted) { replace(d ? '#/trip/' + id + '/0' : '#/'); return; }
       var ds = TN.dates(d), cur = TN.dateOfPlace(d, pid);
       $title.textContent = p.name || '장소';
-      var h = '<label class="f" for="pn">이름</label><input class="t" id="pn" value="' + esc(p.name) + '">' +
+      var h = pasteBox() + '<label class="f" for="pn">이름</label><input class="t" id="pn" value="' + esc(p.name) + '">' +
         '<label class="f">종류</label><div class="kinds" id="kinds">' + TN.KINDS.map(function (k, i) {
           return '<button data-kind="' + k + '" class="' + (p.kind === k ? 'on k-' + k : '') + '">' + TN.KIND_NAMES[i] + '</button>'; }).join('') + '</div>' +
         '<label class="f" for="pa">주소</label><input class="t" id="pa" value="' + esc(p.address) + '" placeholder="지도 찾기에 씀">' +
@@ -430,6 +430,26 @@
       };
       window.onbeforeunload = commit; renderPlace.commit = commit;
       links();
+      function setKind(k) { kind = k; Array.prototype.forEach.call(document.getElementById('kinds').children, function (c) { var x = c.getAttribute('data-kind'); c.className = x === kind ? 'on k-' + x : ''; }); }
+      bindPaste(function (r, say) {
+        if (r.name) document.getElementById('pn').value = r.name;
+        if (r.address) document.getElementById('pa').value = r.address;
+        document.getElementById('pl').value = r.lat ? r.lat + ', ' + r.lng : '';
+        if (r.kind !== 'etc' && (isNew || p.name === '새 장소')) setKind(r.kind);
+        if (r.link && !r.lat) document.getElementById('pm').value = TN.memoWithLink(val('pm'), r.link);
+        commit();
+        if (r.lat) { say('채웠습니다 (위치는 링크에서).'); return; }
+        if (!r.name && !r.address) { say('짧은 링크만 있어 이름을 알 수 없습니다. 이름이나 주소를 넣어 주세요 (링크는 메모에 남김).'); return; }
+        say('위치 찾는 중…');
+        locate({ name: val('pn').trim(), address: val('pa').trim() }).then(function (g) {
+          if (renderPlace.commit !== commit) return;   // 다른 화면으로 감
+          if (!g.ok) { say('이름·주소를 채웠습니다. 위치는 못 찾았습니다(' + g.why + ').'); return; }
+          document.getElementById('pl').value = g.lat + ', ' + g.lng;
+          if (!val('pa').trim() && g.address) document.getElementById('pa').value = g.address;
+          commit();
+          say('채웠습니다 (위치: OpenStreetMap' + (g.byName ? ', 이름으로 찾음 — 맞는지 확인하세요' : '') + ').');
+        });
+      });
       if (isNew) { var n = document.getElementById('pn'); n.focus(); n.select(); }
     });
   }
@@ -471,6 +491,171 @@
     });
   }
 
+  // ---------- v1.3.0 구글 지도 공유·붙여넣기로 장소 넣기 ----------
+  // 받은 공유 글은 화면을 그리기 전에 이 휴대폰 저장소(localStorage)에 먼저 넣어 둔다 → 넣기·버리기 전까지 잃지 않음(인터넷 없어도).
+  var SHARE_KEY = 'tripnote-share', shareMem = null;
+  function getShare() {
+    try { var s = localStorage.getItem(SHARE_KEY); if (s) return JSON.parse(s); } catch (e) { /* 저장소 막힘 */ }
+    return shareMem;
+  }
+  function setShare(v) {
+    shareMem = v;
+    try { if (v) localStorage.setItem(SHARE_KEY, JSON.stringify(v)); else localStorage.removeItem(SHARE_KEY); } catch (e) { /* 메모리에만 */ }
+  }
+  function takeShareFromUrl() {   // manifest share_target(GET): ?title=&text=&url=
+    var sp; try { sp = new URLSearchParams(location.search); } catch (e) { return false; }
+    var t = sp.get('title') || '', x = sp.get('text') || '', u = sp.get('url') || '';
+    if (!t && !x && !u) return false;
+    setShare({ title: t.slice(0, 2000), text: x.slice(0, 4000), url: u.slice(0, 2000), at: TN.now() });
+    history.replaceState(null, '', location.pathname + '#/share');
+    return true;
+  }
+  function shareBanner() {
+    var s = getShare(); if (!s) return '';
+    var r = TN.parseShare(s.title, s.text, s.url);
+    return '<div class="card share-banner" id="shareBanner"><div class="row"><div class="grow small"><b>받은 장소</b><br><span class="muted">' + esc(r.name || r.link || '구글 지도 장소') +
+      '</span></div><button class="btn primary" id="shareGo">넣기</button></div></div>';
+  }
+  function bindShareBanner() { var b = document.getElementById('shareGo'); if (b) b.onclick = function () { go('#/share'); }; }
+
+  // "지금 여행": 오늘이 든 여행 → 다가오는 여행 → 최근에 고친 여행
+  function todayStr() { return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  function nowTrip(list) {
+    var t = todayStr(), live = list.filter(function (d) { return !d.trip.deleted; });
+    var cur = live.filter(function (d) { return d.trip.start <= t && t <= (d.trip.end || d.trip.start); })[0];
+    if (cur) return cur;
+    var up = live.filter(function (d) { return d.trip.start > t; }).sort(function (a, b) { return TN.cmp(a.trip.start, b.trip.start); })[0];
+    if (up) return up;
+    return live.slice().sort(function (a, b) { return TN.cmp(b.trip.updated, a.trip.updated); })[0] || null;
+  }
+  function defaultDate(d) { var ds = TN.dates(d), t = todayStr(); return ds.indexOf(t) >= 0 ? t : ds[0]; }
+
+  // 좌표 찾기: OpenStreetMap Nominatim(키 없음, CORS 허용, 1초에 1번 이하). 머리글을 더하지 않음(사전 요청 피함).
+  var geoLast = 0, geoCache = {};
+  var geo = {
+    fetch: function (u, o) { return fetch(u, o); },   // 시험에서 가짜로 바꿈
+    wait: function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); },
+    calls: []
+  };
+  function findCoord(q) {
+    q = (q || '').trim();
+    if (!q) return Promise.resolve({ ok: false, why: '찾을 주소·이름이 없음' });
+    if (geoCache[q]) return Promise.resolve(geoCache[q]);
+    if (navigator.onLine === false) return Promise.resolve({ ok: false, why: '인터넷 없음' });
+    var gap = 1100 - (Date.now() - geoLast);
+    return (gap > 0 ? geo.wait(gap) : Promise.resolve()).then(function () {
+      geoLast = Date.now(); geo.calls.push(geoLast);
+      var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : 0;
+      return geo.fetch(TN.nominatimSearchUrl(q), ctl ? { signal: ctl.signal } : {}).then(function (r) {
+        clearTimeout(tm);
+        if (!r.ok) return { ok: false, why: 'OSM 오류(HTTP ' + r.status + ')' };
+        return r.json().then(function (a) {
+          var x = Array.isArray(a) && a[0], ll = x && TN.parseLatLng(String(x.lat) + ', ' + String(x.lon));
+          if (!ll || !ll.lat) return { ok: false, why: 'OSM 결과 없음' };
+          var res = { ok: true, lat: (+ll.lat).toFixed(7).replace(/\.?0+$/, ''), lng: (+ll.lng).toFixed(7).replace(/\.?0+$/, ''), address: TN.koreanOrder(x.name && (x.display_name || '').indexOf(x.name + ', ') === 0 ? x.display_name.slice(x.name.length + 2) : x.display_name || '') };
+          geoCache[q] = res; return res;
+        });
+      }).catch(function () { clearTimeout(tm); return { ok: false, why: '인터넷 연결 실패' }; });
+    });
+  }
+  // 주소 → 없으면 이름으로 찾기
+  function locate(r) {
+    if (r.lat && r.lng) return Promise.resolve({ ok: true, lat: r.lat, lng: r.lng, address: '', src: 'link' });
+    return findCoord(r.address).then(function (g) {
+      if (g.ok || !r.name || r.name === r.address) return g;
+      return findCoord(r.name).then(function (g2) { if (g2.ok) g2.byName = true; return g2; });
+    });
+  }
+
+  // 화면: 받은 장소 넣기 (안드로이드 공유로 들어오거나 받은 장소 배너에서)
+  function renderShare(seq) {
+    $back.hidden = false; $title.textContent = '받은 장소 넣기';
+    var s = getShare();
+    if (!s) { replace('#/'); return Promise.resolve(); }
+    return db.allTrips().then(function (list) {
+      if (seq !== renderSeq) return;
+      list = list.filter(function (d) { return !d.trip.deleted; });
+      var r = TN.parseShare(s.title, s.text, s.url), cur = nowTrip(list), kind = r.kind;
+      var raw = [s.title, s.text, s.url].filter(Boolean).join('\n');
+      var h = '<p class="small muted">구글 지도에서 받은 장소입니다. 이 장소 넣을까요? 내용을 고칠 수 있습니다.</p>' +
+        '<label class="f" for="sn">이름</label><input class="t" id="sn" value="' + esc(r.name) + '" placeholder="장소 이름">' +
+        '<label class="f" for="sa">주소</label><input class="t" id="sa" value="' + esc(r.address) + '" placeholder="(없으면 이름으로 위치를 찾습니다)">' +
+        '<div class="small muted" id="sl">' + (!r.name && !r.address && r.link ? '짧은 링크만 받아 이름을 모릅니다. 이름을 넣어 주세요 (링크는 메모에 남김).' : r.lat ? '위치: ' + esc(r.lat + ', ' + r.lng) + ' (링크에서)' : r.link ? '위치: 넣을 때 주소로 찾습니다 (짧은 링크는 메모에 남김)' : '위치: 넣을 때 주소로 찾습니다') + '</div>' +
+        '<label class="f">종류</label><div class="kinds" id="skinds">' + TN.KINDS.map(function (k, i) {
+          return '<button data-kind="' + k + '" class="' + (kind === k ? 'on k-' + k : '') + '">' + TN.KIND_NAMES[i] + '</button>'; }).join('') + '</div>';
+      if (!list.length) h += '<div class="empty">여행이 없습니다. 먼저 새 여행을 만드세요.<br>받은 장소는 넣거나 버릴 때까지 남아 있습니다.</div><div class="row end"><button class="btn primary" id="snew">+ 새 여행</button></div>';
+      else h += '<div class="two"><div><label class="f" for="st">여행</label><select class="t" id="st">' + list.map(function (d) {
+          return '<option value="' + esc(d.trip.id) + '"' + (d === cur ? ' selected' : '') + '>' + esc(d.trip.name || '(이름 없음)') + '</option>'; }).join('') + '</select></div>' +
+        '<div><label class="f" for="sd">날짜</label><select class="t" id="sd"></select></div></div>';
+      h += '<div class="err" id="ser">' + esc(r.error) + '</div>' +
+        '<div class="row end"><button class="btn danger" id="sdrop">버리기</button>' + (list.length ? '<button class="btn primary" id="sok">넣기</button>' : '') + '</div>' +
+        '<details class="small muted"><summary>받은 글 보기</summary><pre class="raw">' + esc(raw) + '</pre></details>';
+      $app.innerHTML = h;
+      function fillDates() {
+        var sel = document.getElementById('sd'); if (!sel) return;
+        var d = list.filter(function (x) { return x.trip.id === document.getElementById('st').value; })[0];
+        var ds = d ? TN.dates(d) : [], def = d ? defaultDate(d) : '';
+        sel.innerHTML = ds.map(function (x, i) { return '<option value="' + x + '"' + (x === def ? ' selected' : '') + '>' + esc(TN.dateLabel(x, i)) + '</option>'; }).join('');
+      }
+      if (list.length) { fillDates(); document.getElementById('st').onchange = fillDates; }
+      document.getElementById('skinds').onclick = function (e) {
+        var b = e.target.closest('[data-kind]'); if (!b) return;
+        kind = b.getAttribute('data-kind');
+        Array.prototype.forEach.call(this.children, function (c) { var k = c.getAttribute('data-kind'); c.className = k === kind ? 'on k-' + k : ''; });
+      };
+      document.getElementById('sdrop').onclick = function () { if (confirm('받은 장소를 버릴까요?')) { setShare(null); replace('#/'); } };
+      var nb = document.getElementById('snew'); if (nb) nb.onclick = function () { go('#/edit/new'); };
+      var ok = document.getElementById('sok');
+      if (ok) ok.onclick = function () {
+        var v = { name: document.getElementById('sn').value.trim(), address: document.getElementById('sa').value.trim(), lat: r.lat, lng: r.lng };
+        if (!v.name && !v.address) { document.getElementById('ser').textContent = '이름이나 주소를 넣으세요.'; return; }
+        var tid = document.getElementById('st').value, date = document.getElementById('sd').value;
+        ok.disabled = true; document.getElementById('sl').textContent = '위치 찾는 중…';
+        locate(v).then(function (g) {
+          return db.getTrip(tid).then(function (d) {
+            if (!d) throw new Error('여행을 찾지 못했습니다');
+            var p = TN.addPlace(d, date, v.name || v.address, kind);
+            TN.updatePlace(p, { name: v.name || v.address, kind: kind, address: v.address || (g.ok && g.address) || '', lat: g.ok ? g.lat : '', lng: g.ok ? g.lng : '',
+              time: '', memo: r.link && !(g.ok && g.src === 'link') ? TN.memoWithLink('', r.link) : '', cost: 0 });
+            return save(d).then(function () {
+              setShare(null);
+              var ds = TN.dates(d);
+              toast(g.ok ? "'" + p.name + "'을(를) 넣었습니다" + (g.src === 'link' ? '' : g.byName ? ' (위치는 이름으로 찾음 — 맞는지 확인하세요)' : ' (위치: OpenStreetMap)')
+                : "'" + p.name + "'을(를) 넣었습니다. 위치는 못 찾았습니다(" + g.why + '). 이름·주소로 지도 찾기는 됩니다.', 5000);
+              replace('#/trip/' + tid + '/' + Math.max(0, ds.indexOf(date)));
+            });
+          });
+        }).catch(function (e) { ok.disabled = false; fail(e); });
+      };
+    });
+  }
+
+  // 장소 화면의 "구글 지도 링크 붙여넣기" 칸: 붙여넣은 글로 이름·주소·위치·종류를 채운다
+  function pasteBox() {
+    return '<div class="card paste"><label class="f" for="gl">구글 지도 링크 붙여넣기</label><div class="row"><input class="t grow" id="gl" placeholder="구글 지도 → 공유 → 복사 한 글" autocomplete="off">' +
+      '<button class="btn primary" id="glp">붙여넣기</button></div><div class="small muted" id="gls">구글 지도 앱에서 장소 [공유 → 복사] 후 [붙여넣기]. 버튼이 안 되면 칸을 길게 눌러 붙여넣기 하세요.</div></div>';
+  }
+  function bindPaste(apply) {
+    var inp = document.getElementById('gl'), st = document.getElementById('gls');
+    function run(text) {
+      text = (text || '').trim(); if (!text) return;
+      var r = TN.parseShare('', text, '');
+      if (r.error) { st.textContent = r.error; return; }
+      st.textContent = '채우는 중…';
+      apply(r, function (msg) { st.textContent = msg; });
+    }
+    inp.addEventListener('paste', function () { setTimeout(function () { run(inp.value); }, 0); });
+    inp.addEventListener('change', function () { run(inp.value); });
+    document.getElementById('glp').onclick = function () {
+      if (!navigator.clipboard || !navigator.clipboard.readText) { st.textContent = '이 브라우저는 클립보드 읽기를 못 합니다. 칸을 길게 눌러 붙여넣기 하세요.'; inp.focus(); return; }
+      navigator.clipboard.readText().then(function (t) {
+        if (!t || !t.trim()) { st.textContent = '클립보드가 비어 있습니다. 구글 지도에서 [공유 → 복사]를 먼저 하세요.'; return; }
+        inp.value = t; run(t);
+      }).catch(function () { st.textContent = '클립보드 읽기가 허용되지 않았습니다. 칸을 길게 눌러 붙여넣기 하세요.'; inp.focus(); });
+    };
+    bindPaste.run = run;   // 시험용
+  }
+
   // ---------- 길 찾기(해시 주소) ----------
   function route() {
     if (renderPlace.commit) { try { renderPlace.commit(); } catch (e) { /* 이미 지운 장소 */ } renderPlace.commit = null; window.onbeforeunload = null; }
@@ -483,6 +668,7 @@
     else if (a[0] === 'trip') p = renderTrip(seq, a[1], +a[2] || 0, q);
     else if (a[0] === 'place') p = renderPlace(seq, a[1], a[2], /new=1/.test(q));
     else if (a[0] === 'note') p = renderNote(seq, a[1], decodeURIComponent(a[2] || ''));
+    else if (a[0] === 'share') p = renderShare(seq);
     else p = renderHome(seq);
     return Promise.resolve(p).catch(fail).then(function () { document.documentElement.setAttribute('data-ready', String(seq)); window.scrollTo(0, 0); });
   }
@@ -492,7 +678,9 @@
     replace(a[0] === 'place' || a[0] === 'note' || (a[0] === 'edit' && a[1] !== 'new') ? '#/trip/' + a[1] + '/0' : '#/');
   };
   window.addEventListener('hashchange', route);
-  window.TNAPP = { db: db, sync: sync, route: route, openRoute: openRoute, openAppRoute: openAppRoute, addFiles: function (f) { return renderNote.addFiles && renderNote.addFiles(f); } };
+  window.TNAPP = { db: db, sync: sync, route: route, openRoute: openRoute, openAppRoute: openAppRoute, addFiles: function (f) { return renderNote.addFiles && renderNote.addFiles(f); },
+    geo: geo, getShare: getShare, setShare: setShare, findCoord: findCoord, paste: function (t) { return bindPaste.run && bindPaste.run(t); } };
+  takeShareFromUrl();
   route();
 
   // 인터넷 없이 열리게: 서비스 워커가 앱 파일을 저장

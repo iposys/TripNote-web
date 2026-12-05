@@ -259,6 +259,136 @@
       return u;
     });
   }
+  // ---------- 구글 지도 링크·공유 글 (v1.3.0, PC src\MapLink.cs FindUrl·IsShort·IsMapsUrl·Parse와 같은 규칙) ----------
+  var URL_RX = /https?:\/\/[^\s<>"']+/gi, RX_3D4D = /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/, RX_AT = /\/@(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)/;
+  var RX_PAIR = /^\s*(?:loc:)?\s*(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/, RX_GHOST = /^(?:www\.|maps\.)?google\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$/;
+  function U(u) { try { var x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x : null; } catch (e) { return null; } }
+  function isShortMapUrl(u) {
+    var x = U(u); if (!x) return false;
+    var h = x.hostname.toLowerCase(), p = x.pathname;
+    return (h === 'maps.app.goo.gl' && p.length > 1) || (h === 'goo.gl' && p.indexOf('/maps/') === 0) || (h === 'g.co' && p.indexOf('/kgs/') === 0);
+  }
+  function isMapsUrl(u) {
+    var x = U(u); if (!x) return false;
+    var h = x.hostname.toLowerCase();
+    if (!RX_GHOST.test(h)) return false;
+    return h.indexOf('maps.') === 0 || x.pathname === '/maps' || x.pathname.indexOf('/maps/') === 0;
+  }
+  function findMapUrl(text) {
+    if (!text || text.length > 4000) return null;
+    var m = String(text).match(URL_RX) || [];
+    for (var i = 0; i < m.length; i++) { var u = m[i].replace(/[.,;)\]>]+$/, ''); if (isMapsUrl(u) || isShortMapUrl(u)) return u; }
+    return null;
+  }
+  function dec(s) { try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) { return s; } }
+  function coordNum(s, min, max) {   // PC MapLink.Num: 범위 안, 0은 안 됨, 소수 7자리, 뒤 0 뺌
+    var v = parseFloat(s);
+    if (!/^-?\d+(\.\d+)?$/.test(s) || !isFinite(v) || v < min || v > max || v === 0) return null;
+    var r = (Math.round(v * 1e7) / 1e7).toFixed(7).replace(/\.?0+$/, '');
+    return r === '-0' ? '0' : r;
+  }
+  function setPair(m, a, b) { var la = coordNum(a, -90, 90), ln = coordNum(b, -180, 180); if (la === null || ln === null) return false; m.lat = la; m.lng = ln; return true; }
+  function urlQuery(x) {
+    var d = {};
+    x.search.replace(/^\?/, '').split('&').forEach(function (part) {
+      if (!part) return; var i = part.indexOf('='), k = dec(i < 0 ? part : part.slice(0, i)).toLowerCase(), v = i < 0 ? '' : dec(part.slice(i + 1));
+      if (!(k in d)) d[k] = v;
+    });
+    return d;
+  }
+  // 긴 구글 지도 주소 → {name, lat, lng, address, url, error} (인터넷 안 씀)
+  function parseMapUrl(url) {
+    var m = { name: '', lat: '', lng: '', address: '', url: url, error: '' }, x = U(url);
+    if (!x || !isMapsUrl(url)) { m.error = '구글 지도 링크가 아닙니다.'; return m; }
+    var path = x.pathname, seg = path.split('/'), i, a, b;
+    if (path.indexOf('/maps/dir') === 0) { m.error = "길찾기 링크입니다. 장소 하나를 '공유' 한 링크를 넣으세요."; return m; }
+    var q = urlQuery(x);
+    for (i = 0; i + 1 < seg.length; i++)
+      if ((seg[i] === 'place' || seg[i] === 'search') && seg[i + 1] !== '' && seg[i + 1].charAt(0) !== '@' && seg[i + 1].indexOf('data=') !== 0) { m.name = dec(seg[i + 1]).trim(); break; }
+    a = RX_3D4D.exec(url);
+    if (!(a && setPair(m, a[1], a[2]))) {
+      b = RX_AT.exec(path);
+      if (!(b && setPair(m, b[1], b[2])))
+        ['q', 'query', 'll', 'center', 'daddr', 'destination'].some(function (k) { var p = k in q ? RX_PAIR.exec(q[k]) : null; return !!(p && setPair(m, p[1], p[2])); });
+    }
+    if (m.name === '')
+      ['q', 'query'].some(function (k) {
+        var v = q[k]; if (v === undefined || !v.trim() || RX_PAIR.test(v)) return false;
+        v = v.trim(); var c = v.indexOf(',');
+        if (c > 0 && !m.lat) { m.name = v.slice(0, c).trim(); m.address = v.slice(c + 1).trim(); } else m.name = v;
+        return true;
+      });
+    var nm = RX_PAIR.exec(m.name);
+    if (nm) { if (!m.lat) setPair(m, nm[1], nm[2]); m.name = ''; }
+    if (m.name.length > 200) m.name = m.name.slice(0, 200);
+    if (m.name === '' && !m.lat) m.error = '이 링크에서 장소 이름이나 위치를 찾지 못했습니다.';
+    return m;
+  }
+
+  // 휴대폰 공유 글(제목·글·주소) 또는 붙여넣은 글 → 장소 후보.
+  // 안드로이드 구글 지도 앱: "이름\n주소\n(★ 평점 · 분류)\nhttps://maps.app.goo.gl/…" 꼴(줄 순서는 보장 안 됨), 아이폰 링크 복사: 링크만.
+  // 결과: {name, address, lat, lng, link, isShort, category, kind, error}
+  var GENERIC_TITLE = /^(google\s*(maps|지도)|구글\s*지도|지도|maps?|공유|share|위치 공유)$/i;
+  var RX_PHONE = /^\+?[\d\s()-]{7,}$/;
+  var RX_RATING = /[★☆]|^\d([.,]\d)?\s*(\(|\*|★|·|$)/;
+  function looksAddress(s) {
+    return /\d/.test(s) && /(시|군|구|동|읍|면|리|로|길|번지|도|가)\b|(시|군|구|동|읍|면|리|로|길|번지)\s|[,，]|\d{3,}|street|st\.|ave|road|rd\.|blvd|japan|日本|〒/i.test(s) || /^(대한민국|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주)/.test(s);
+  }
+  function guessKind(s) {
+    s = s || '';
+    if (/카페|커피|cafe|coffee|베이커리|빵|디저트|bakery|dessert|티룸|tea/i.test(s)) return 'cafe';
+    if (/호텔|모텔|숙소|리조트|펜션|게스트하우스|민박|hostel|hotel|resort|inn|ryokan|료칸|lodging/i.test(s)) return 'stay';
+    if (/식당|음식|맛집|레스토랑|국수|국밥|고기|구이|횟집|분식|치킨|피자|버거|라멘|스시|초밥|우동|한식|중식|일식|양식|술집|bar|pub|restaurant|food|ramen|sushi|bbq|grill|diner|bistro/i.test(s)) return 'food';
+    if (/관광|명소|박물관|미술관|공원|해변|해수욕장|사찰|성당|궁궐|전망대|폭포|시장|유적|museum|park|beach|temple|shrine|castle|tourist|attraction|landmark|gallery|viewpoint|market/i.test(s)) return 'sight';
+    return '';
+  }
+  function parseShare(title, text, url) {
+    var all = [title, text, url].map(str).join('\n');
+    var r = { name: '', address: '', lat: '', lng: '', link: '', isShort: false, category: '', kind: '', error: '' };
+    var link = findMapUrl(all);
+    if (link) {
+      r.link = link; r.isShort = isShortMapUrl(link);
+      if (!r.isShort) {
+        var p = parseMapUrl(link);
+        if (p.error && /길찾기/.test(p.error)) { r.error = p.error; return r; }
+        r.name = p.name; r.address = p.address; r.lat = p.lat; r.lng = p.lng;
+      }
+    }
+    // 글 줄: 링크·평점·전화·빈 줄을 빼고 이름·주소를 고른다
+    var lines = [];
+    [title, text].map(str).join('\n').split(/\r?\n/).forEach(function (ln) {
+      ln = ln.replace(URL_RX, ' ').replace(/\s+/g, ' ').trim().replace(/^[-–·•:]+|[-–·•:]+$/g, '').trim();
+      if (!ln || GENERIC_TITLE.test(ln) || RX_PHONE.test(ln) || lines.indexOf(ln) >= 0) return;
+      if (RX_RATING.test(ln)) { var c = ln.split(/·/).slice(1).join('·').trim(); if (c && !r.category) r.category = c; return; }
+      lines.push(ln);
+    });
+    if (!r.name && lines.length) {
+      // 한 줄에 "이름 주소 전화"가 붙어 온 경우는 그대로 이름으로 (고칠 수 있게 보여 줌)
+      r.name = lines[0];
+      lines = lines.slice(1);
+    } else lines = lines.filter(function (x) { return x !== r.name; });
+    if (!r.address) for (var i = 0; i < lines.length; i++) if (looksAddress(lines[i])) { r.address = lines[i]; lines.splice(i, 1); break; }
+    if (!r.category) for (var j = 0; j < lines.length; j++) if (guessKind(lines[j])) { r.category = lines[j]; break; }
+    if (r.name.length > 200) r.name = r.name.slice(0, 200);
+    if (r.address.length > 300) r.address = r.address.slice(0, 300);
+    r.kind = guessKind(r.category) || guessKind(r.name) || 'etc';
+    if (!r.link) r.error = '구글 지도 링크가 없습니다. 구글 지도에서 장소 [공유] 한 글을 넣으세요.';
+    return r;
+  }
+  // OSM 주소 "110, 세종대로, …, 서울특별시, 04524, 대한민국" → "서울특별시 … 세종대로 110" (PC Geo.KoreanOrder와 같음)
+  function koreanOrder(a) {
+    a = a || '';
+    if (!/대한민국\s*$/.test(a)) return a;
+    return a.split(',').map(function (x) { return x.trim(); }).filter(function (x) { return x && x !== '대한민국' && !/^\d{5}$/.test(x); }).reverse().join(' ');
+  }
+  function nominatimSearchUrl(q) { return 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=ko&q=' + enc(q); }
+  // 짧은 링크는 브라우저에서 못 풀므로(CORS) 메모 칸에 남겨 둔다. PC 여정노트에서 복사해 넣으면 좌표를 채울 수 있다.
+  function memoWithLink(memo, link) {
+    memo = memo || '';
+    if (!link || memo.indexOf(link) >= 0) return memo;
+    return (memo ? memo.replace(/\s+$/, '') + '\n' : '') + '구글 지도: ' + link;
+  }
+
   function n0(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function csvCell(s) { s = s || ''; return /[,"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   function myMapsCsv(d, ds) {
@@ -386,6 +516,8 @@
     notesOf: notesOf, photoCount: photoCount, usedPhotos: usedPhotos, setTripInfo: setTripInfo, addPlace: addPlace, movePlace: movePlace,
     movePlaceToDay: movePlaceToDay, deletePlace: deletePlace, updatePlace: updatePlace, setDayMemo: setDayMemo, addNote: addNote, deleteNote: deleteNote,
     parseLatLng: parseLatLng, enc: enc, mapUrl: mapUrl, mapQuery: mapQuery, directions: directions, myMapsCsv: myMapsCsv, kml: kml,
+    findMapUrl: findMapUrl, isShortMapUrl: isShortMapUrl, isMapsUrl: isMapsUrl, parseMapUrl: parseMapUrl, parseShare: parseShare, guessKind: guessKind,
+    koreanOrder: koreanOrder, nominatimSearchUrl: nominatimSearchUrl, memoWithLink: memoWithLink,
     crc32: crc32, zipWrite: zipWrite, zipRead: zipRead, sha256hex: sha256hex, photoExt: photoExt, utf8: utf8, exportFileName: exportFileName
   };
 })(typeof window !== 'undefined' ? window : self);

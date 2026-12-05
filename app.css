@@ -88,3 +88,11 @@ textarea.t { min-height: 84px; resize: vertical; }
 .btn.app-route { width: 100%; margin: 10px 0 2px; border: 1px solid var(--a1); background: var(--panel); font-weight: 700; flex-wrap: wrap; }
 .btn.app-route .muted { font-weight: 400; font-size: 13px; }
 .card.sync .btn { white-space: nowrap; }
+/* v1.3.0: 구글 지도 공유·붙여넣기 */
+.card.share-banner { background: var(--panel); border: 1px solid var(--a1); }
+.card.share-banner .row, .card.paste .row { flex-wrap: nowrap; }
+.card.paste { background: var(--panel); border: 1px solid var(--border); margin-bottom: 6px; }
+.card.paste .t { min-width: 0; }
+.card.paste .btn, .card.share-banner .btn { white-space: nowrap; }
+pre.raw { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: var(--panel); padding: 8px; border-radius: 8px; }
+details { margin-top: 14px; }
