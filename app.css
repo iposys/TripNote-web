@@ -109,3 +109,25 @@ details { margin-top: 14px; }
 .mini-off { margin: 8px 0; }
 .sheet .mapbox .maps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0 4px; }
 .sheet .mapbox .maps .btn { width: auto; margin: 0; justify-content: center; padding: 0 6px; white-space: nowrap; }
+/* v1.3.4 종류별 보기 */
+.kindf { padding-top: 0; flex-wrap: wrap; overflow: visible; }
+.kindf .chip { padding: 6px 12px; font-size: 14px; }
+.kindf .cnt { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px; background: rgba(255,255,255,.12); font-size: 12px; }
+#list.filtered .updown { display: none; }
+/* v1.3.4 구글 지도에 목록으로 저장 */
+.gs .seg { display: flex; gap: 8px; }
+.gs .seg .btn { flex: 1; }
+.gs .warn { color: #ffb840; white-space: pre-line; font-size: 14px; margin: 6px 0; }
+.gs .sum { margin: 8px 0 2px; }
+.gs h2 { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 14px; }
+.gs .help { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 4px 0 10px; }
+.gs .bigname { font-size: 20px; font-weight: 700; word-break: break-all; margin: 2px 0 8px; }
+.gs .grp { color: var(--a1); font-weight: 700; font-size: 13px; margin: 12px 0 4px; }
+.gs a.item { display: flex; align-items: center; gap: 8px; text-decoration: none; color: var(--text); background: var(--panel2); border-radius: 10px; padding: 10px 12px; margin: 6px 0; border: 1px solid transparent; }
+.gs a.item.cur { border-color: var(--a1); }
+.gs a.item .ck { width: 20px; flex: none; color: var(--a1); font-weight: 700; }
+.gs a.item .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs .prog { font-weight: 700; margin: 6px 0; }
+.gs .navrow { position: sticky; bottom: 0; background: var(--bg); padding: 8px 0; display: flex; gap: 8px; }
+.gs .navrow .btn { flex: 1; }
+.btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }

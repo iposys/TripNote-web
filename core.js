@@ -422,37 +422,39 @@
   function n0(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function csvCell(s) { s = s || ''; return /[,"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   function myMapsCsv(d, ds) {
-    var out = '﻿이름,종류,주소,위도,경도,날짜,순서,시간,예상비용,메모\r\n';
-    ds.forEach(function (date) {
-      placesOf(d, date).forEach(function (p, i) {
-        out += [csvCell(p.name), csvCell(kindName(p.kind)), csvCell(p.address), csvCell(p.lat), csvCell(p.lng), csvCell(date),
-          String(i + 1), csvCell(p.time), String(p.cost), csvCell(p.memo)].join(',') + '\r\n';
+    // v1.3.4: 일자·종류 묶음 순서로, 마지막 칸 "묶음". 넣을 수 없는 장소는 뺌. (src\Google.cs MyMapsCsv와 같음)
+    var out = '﻿이름,종류,주소,위도,경도,날짜,순서,시간,예상비용,메모,묶음\r\n';
+    groups(d, ds).forEach(function (g) {
+      g.places.forEach(function (op) {
+        var p = op.place;
+        out += [csvCell(p.name), csvCell(kindName(p.kind)), csvCell(p.address), csvCell(p.lat), csvCell(p.lng), csvCell(g.date),
+          String(op.order), csvCell(p.time), String(p.cost), csvCell(p.memo), csvCell(g.name)].join(',') + '\r\n';
       });
     });
     return out;
   }
   function x(s) { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'); }
   var ICONS = ['red-circle', 'grn-circle', 'blu-circle', 'ylw-circle', 'wht-circle'];
-  function kml(d, ds) {
-    var s = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>' + x(d.trip.name) + '</name>\n';
+  // listName: 내 지도에 보일 지도 이름(v1.3.4 캡틴이 정한 목록 이름). 비면 여행 이름. (src\Google.cs Kml과 같음)
+  function kml(d, ds, listName) {
+    var title = (listName || '').trim();
+    var s = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n<name>' + x(title || d.trip.name) + '</name>\n';
     KINDS.forEach(function (k, i) {
       s += '<Style id="kind-' + k + '"><IconStyle><scale>1.1</scale><Icon><href>https://maps.google.com/mapfiles/kml/paddle/' + ICONS[i] +
         '.png</href></Icon></IconStyle><LabelStyle><scale>0.9</scale></LabelStyle></Style>\n';
     });
-    var all = dates(d);
     var data = function (n, v) { return '<Data name="' + x(n) + '"><value>' + x(v) + '</value></Data>'; };
-    ds.forEach(function (date) {
-      var ps = placesOf(d, date);
-      if (!ps.length) return;
-      s += '<Folder>\n<name>' + x(dateLabel(date, all.indexOf(date))) + '</name>\n';
-      ps.forEach(function (p, i) {
+    groups(d, ds).forEach(function (g) {
+      s += '<Folder>\n<name>' + x(g.name) + '</name>\n';
+      g.places.forEach(function (op) {
+        var p = op.place, o = String(op.order);
         var desc = [kindName(p.kind)];
         if (p.time) desc.push(p.time);
         if (p.cost !== 0) desc.push(n0(p.cost) + '원');
         if (p.address) desc.push(p.address);
         if (p.memo) desc.push(p.memo);
-        s += '<Placemark>\n<name>' + (i + 1) + '. ' + x(p.name) + '</name>\n<description>' + x(desc.join(' · ')) + '</description>\n' +
-          '<styleUrl>#kind-' + p.kind + '</styleUrl>\n<ExtendedData>' + data('종류', kindName(p.kind)) + data('날짜', date) + data('순서', String(i + 1)) +
+        s += '<Placemark>\n<name>' + o + '. ' + x(p.name) + '</name>\n<description>' + x(desc.join(' · ')) + '</description>\n' +
+          '<styleUrl>#kind-' + kindOk(p.kind) + '</styleUrl>\n<ExtendedData>' + data('종류', kindName(p.kind)) + data('날짜', g.date) + data('순서', o) +
           data('주소', p.address) + data('메모', p.memo) + '</ExtendedData>\n';
         s += p.lat && p.lng ? '<Point><coordinates>' + x(p.lng) + ',' + x(p.lat) + ',0</coordinates></Point>\n' : '<address>' + x(p.address || p.name) + '</address>\n';
         s += '</Placemark>\n';
@@ -460,6 +462,51 @@
       s += '</Folder>\n';
     });
     return s + '</Document>\n</kml>\n';
+  }
+  // v1.3.4 일자·종류별 묶음 (src\Google.cs Groups와 같음): 날짜 → 종류(맛집·관광지·숙소·카페·기타) → 그 날 순서. 이름 "1일차 3/1(월) · 맛집"
+  function groups(d, ds) {
+    var r = [], all = dates(d);
+    ds.forEach(function (date) {
+      var ps = placesOf(d, date), day = all.indexOf(date) + 1;
+      KINDS.forEach(function (k) {
+        var g = { date: date, day: day, kind: k, name: dateLabel(date, day - 1) + ' · ' + kindName(k), short: day + '일차 · ' + kindName(k), places: [] };
+        ps.forEach(function (p, i) { if (kindOk(p.kind) === k && usable(p)) g.places.push({ order: i + 1, place: p }); });
+        if (g.places.length) r.push(g);
+      });
+    });
+    return r;
+  }
+
+  // ---------- v1.3.4 구글 지도에 목록으로 저장 (src\Google.cs SavePlan·SaveUrl·ListFileName과 같은 결과) ----------
+  function hasLoc(p) { return !!(p.lat && p.lng); }
+  function usable(p) { return hasLoc(p) || !!p.address.trim() || !!p.name.trim(); }
+  function saveQuery(p) {   // 이름+주소 → 위치(핀) → 주소 → 이름
+    var n = p.name.trim(), a = p.address.trim();
+    if (n && a) return n + ' ' + a;
+    if (hasLoc(p)) return p.lat + ',' + p.lng;
+    return a || n;
+  }
+  function saveUrl(p) { var q = saveQuery(p); return q ? 'https://www.google.com/maps/search/?api=1&query=' + enc(q) : ''; }
+  function showName(p) { return p.name.trim() || '(이름 없음)'; }
+  function savePlan(d, ds) {   // 순서는 groups와 같음. 글: "1일차 · 맛집 · 2. 이름"
+    var r = { items: [], noLoc: [], skipped: [] }, all = dates(d);
+    groups(d, ds).forEach(function (g) {
+      g.places.forEach(function (op) {
+        var p = op.place, label = g.short + ' · ' + op.order + '. ' + showName(p);
+        if (!hasLoc(p)) r.noLoc.push(label);
+        r.items.push({ date: g.date, group: g.short, day: g.day, order: op.order, place: p, label: label, url: saveUrl(p), hasLoc: hasLoc(p) });
+      });
+    });
+    ds.forEach(function (date) {
+      placesOf(d, date).forEach(function (p, i) { if (!usable(p)) r.skipped.push((all.indexOf(date) + 1) + '일차 · ' + kindName(p.kind) + ' · ' + (i + 1) + '. ' + showName(p)); });
+    });
+    return r;
+  }
+  function listFileName(listName, ext) {
+    var n = (listName || '').trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+    if (n.length > 60) n = n.slice(0, 60);
+    n = n.trim().replace(/[. ]+$/, '');
+    return (n || '여정노트') + '.' + ext;
   }
 
   // ---------- zip (저장 방식, 고정 시각, 정해진 순서) ----------
@@ -545,7 +592,7 @@
     create: create, findDay: findDay, findPlace: findPlace, placesOf: placesOf, dateOfPlace: dateOfPlace, costOf: costOf, totalCost: totalCost,
     notesOf: notesOf, photoCount: photoCount, usedPhotos: usedPhotos, setTripInfo: setTripInfo, addPlace: addPlace, movePlace: movePlace,
     movePlaceToDay: movePlaceToDay, deletePlace: deletePlace, updatePlace: updatePlace, setDayMemo: setDayMemo, addNote: addNote, deleteNote: deleteNote,
-    parseLatLng: parseLatLng, enc: enc, mapUrl: mapUrl, mapQuery: mapQuery, directions: directions, osmTiles: osmTiles, myMapsCsv: myMapsCsv, kml: kml,
+    parseLatLng: parseLatLng, enc: enc, mapUrl: mapUrl, mapQuery: mapQuery, directions: directions, osmTiles: osmTiles, myMapsCsv: myMapsCsv, kml: kml, groups: groups, savePlan: savePlan, saveUrl: saveUrl, listFileName: listFileName,
     findMapUrl: findMapUrl, isShortMapUrl: isShortMapUrl, isMapsUrl: isMapsUrl, parseMapUrl: parseMapUrl, parseShare: parseShare, guessKind: guessKind,
     koreanOrder: koreanOrder, nominatimSearchUrl: nominatimSearchUrl, memoWithLink: memoWithLink, relayRequestUrl: relayRequestUrl, applyLongUrl: applyLongUrl,
     crc32: crc32, zipWrite: zipWrite, zipRead: zipRead, sha256hex: sha256hex, photoExt: photoExt, utf8: utf8, exportFileName: exportFileName

@@ -4,7 +4,7 @@
   var TN = window.TN, db = new window.TNDB('tripnote'), sync = new window.TNSync(db);
   var $app = document.getElementById('app'), $title = document.getElementById('title'), $back = document.getElementById('back');
   var $sheet = document.getElementById('sheet'), $viewer = document.getElementById('viewer'), $toast = document.getElementById('toast');
-  var photoUrls = {}, depth = 0, renderSeq = 0;
+  var photoUrls = {}, depth = 0, renderSeq = 0, kindFilter = '';   // kindFilter: v1.3.4 종류별 보기 ('' = 전체)
 
   // ---------- 도우미 ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -198,8 +198,15 @@
       h += '<div class="days" id="days">' + ds.map(function (x, i) { return '<button class="chip' + (i === di ? ' on' : '') + '" data-day="' + i + '">' + esc(TN.dateLabel(x, i)) + '</button>'; }).join('') + '</div>';
       h += '<input class="t" id="dm" placeholder="이 날 메모 (예: 렌터카 9시 인수)" value="' + esc(day ? day.memo : '') + '">';
       h += '<button class="btn app-route" id="approute"' + (places.length > 1 ? '' : ' disabled') + '>구글 지도 앱으로 ' + (di + 1) + '일차 전체 경로 <span class="muted">(장소 ' + places.length + '곳, 순서대로)</span></button>';
-      h += '<h2>코스 · ' + places.length + '곳 · ' + won(date ? TN.costOf(d, date) : 0) + '</h2><div id="list">';
-      places.forEach(function (p, i) {
+      // v1.3.4 종류별 보기: [전체 n][맛집 n]… 거른 동안은 하루 순서 번호 그대로, 순서 바꾸기(▲▼·끌기) 잠금
+      var kf = TN.KINDS.indexOf(kindFilter) >= 0 ? kindFilter : '', shown = kf ? places.filter(function (p) { return p.kind === kf; }) : places;
+      h += '<h2>코스 · ' + places.length + '곳 · ' + won(date ? TN.costOf(d, date) : 0) + '</h2>';
+      h += '<div class="days kindf" id="kfilter">' + [''].concat(TN.KINDS).map(function (k) {
+        var n = k ? places.filter(function (p) { return p.kind === k; }).length : places.length;
+        return '<button class="chip' + (k === kf ? ' on' : '') + '" data-kind="' + k + '">' + (k ? TN.kindName(k) : '전체') + ' <span class="cnt">' + n + '</span></button>';
+      }).join('') + '</div><div id="list"' + (kf ? ' class="filtered"' : '') + '>';
+      shown.forEach(function (p) {
+        var i = places.indexOf(p);
         var sub = [TN.kindName(p.kind)]; if (p.time) sub.push(p.time); if (p.cost) sub.push(won(p.cost)); if (p.address) sub.push(p.address);
         h += '<div class="place" data-i="' + i + '"><div class="num k-' + p.kind + '">' + (i + 1) + '</div><div class="info" data-open="' + esc(p.id) + '"><div class="name">' +
           esc(p.name || '(이름 없음)') + '</div><div class="sub">' + esc(sub.join(' · ')) + '</div></div>' +
@@ -207,6 +214,7 @@
           '<div class="handle" role="button" aria-label="누르면 지도, 끌면 순서 바꾸기" title="누르면 지도 · 끌면 순서 바꾸기">≡' + PIN_SVG + '</div></div>';
       });
       if (!places.length) h += '<div class="empty">이 날 장소가 없습니다.</div>';
+      else if (!shown.length) h += '<div class="empty">이 날 \'' + esc(TN.kindName(kf)) + '\' 장소가 없습니다. [전체]를 누르면 모두 보입니다.</div>';
       h += '</div><div class="row"><button class="btn primary grow" id="add">+ 장소</button><button class="btn grow" id="route"' + (places.length ? '' : ' disabled') + '>구글 길찾기</button></div>';
       var notes = date ? TN.notesOf(d, 'day:' + date) : [];
       h += '<h2>이 날 기록 · ' + notes.length + '개</h2>' + notesHtml(notes) + '<button class="btn" id="addNote">+ 기록 (사진·메모)</button>';
@@ -217,16 +225,18 @@
       $app.onclick = function (e) {
         var t = e.target, b;
         if ((b = t.closest('[data-day]'))) { replace('#/trip/' + id + '/' + b.getAttribute('data-day')); return; }
+        if ((b = t.closest('[data-kind]'))) { kindFilter = b.getAttribute('data-kind'); route(); return; }
         if ((b = t.closest('[data-open]'))) { go('#/place/' + id + '/' + b.getAttribute('data-open')); return; }
         if ((b = t.closest('[data-up]'))) { move(+b.getAttribute('data-up'), -1); return; }
         if ((b = t.closest('[data-down]'))) { move(+b.getAttribute('data-down'), 1); return; }
         if ((b = t.closest('[data-photo]'))) { showPhoto(b.getAttribute('data-photo')); return; }
         if ((b = t.closest('[data-delnote]'))) { if (confirm('이 기록(메모·사진)을 지울까요?')) { TN.deleteNote(d, b.getAttribute('data-delnote')); save(d).then(route).catch(fail); } }
       };
-      function move(i, delta) { if (TN.movePlace(d, date, i, i + delta)) save(d).then(route).catch(fail); }
+      function move(i, delta) { if (kf) return; if (TN.movePlace(d, date, i, i + delta)) save(d).then(route).catch(fail); }
       document.getElementById('dm').onchange = function () { if (TN.setDayMemo(d, date, this.value)) save(d).catch(fail); };
       document.getElementById('add').onclick = function () {
         if (!date) return;
+        kindFilter = '';   // 거른 동안 넣은 장소가 안 보이는 일 없게
         var p = TN.addPlace(d, date, '새 장소', 'sight');
         save(d).then(function () { go('#/place/' + id + '/' + p.id + '?new=1'); }).catch(fail);
       };
@@ -239,8 +249,11 @@
       }
       document.getElementById('addNote').onclick = function () { go('#/note/' + id + '/' + encodeURIComponent('day:' + date)); };
       document.getElementById('more').onclick = function () { tripMenu(d, date, di); };
-      enableDrag(document.getElementById('list'), function (from, to) { if (TN.movePlace(d, date, from, to)) save(d).then(route).catch(fail); },
-        function (i) { if (places[i]) mapSheet(places[i], i); });
+      enableDrag(document.getElementById('list'), function (from, to) {
+        if (kf) { toast('종류로 거른 동안은 순서를 바꿀 수 없습니다. [전체]에서 바꾸세요'); route(); return; }
+        if (TN.movePlace(d, date, from, to)) save(d).then(route).catch(fail);
+      },
+        function (i) { var p = shown[i]; if (p) mapSheet(p, places.indexOf(p)); });
     });
   }
 
@@ -289,10 +302,7 @@
     sheet(d.trip.name, [
       { label: '여행 이름·기간 바꾸기', run: function () { go('#/edit/' + d.trip.id); } },
       { label: '내보내기 (.tripnote → PC·다른 폰)', run: function () { exportTrip(d); } },
-      { label: '구글 내 지도용 CSV (여행 전체)', run: function () { exportGoogle(d, TN.dates(d), 'csv', ''); } },
-      { label: '구글 내 지도용 KML (여행 전체)', run: function () { exportGoogle(d, TN.dates(d), 'kml', ''); } },
-      { label: '구글 내 지도용 CSV (' + (di + 1) + '일차만)', run: function () { exportGoogle(d, [date], 'csv', '_' + (di + 1) + '일차'); } },
-      { label: '구글 내 지도용 KML (' + (di + 1) + '일차만)', run: function () { exportGoogle(d, [date], 'kml', '_' + (di + 1) + '일차'); } },
+      { label: '구글 지도에 목록으로 저장 (일자·종류별)', run: function () { go('#/gsave/' + d.trip.id + '/' + di); } },
       { label: '여행 지우기', cls: 'danger', run: function () {
         if (!confirm("'" + d.trip.name + "' 여행과 사진·기록을 이 휴대폰에서 지울까요?\n(먼저 내보내기 해 두면 다시 가져올 수 있습니다)")) return;
         db.deleteTrip(d.trip.id).then(function () { sync.schedule(); replace('#/'); }).catch(fail);
@@ -312,11 +322,119 @@
     }).catch(fail);
   }
 
-  function exportGoogle(d, ds, kind, suffix) {
-    var text = kind === 'csv' ? TN.myMapsCsv(d, ds) : TN.kml(d, ds);
-    var name = TN.exportFileName(d).replace(/\.tripnote$/, '') + suffix + '.' + kind;
-    download(name, new Blob([text], { type: kind === 'csv' ? 'text/csv;charset=utf-8' : 'application/vnd.google-earth.kml+xml' }));
-    toast('저장했습니다: ' + name + '\n구글 내 지도 → 가져오기에서 고르세요', 4000);
+  // ---------- v1.3.4 화면: 구글 지도에 목록으로 저장 (PC src\SaveListUi.cs와 같은 흐름·문구) ----------
+  // 구글 지도 '내 목록'에 직접 넣는 공식 방법이 없어 두 길: 하나씩 저장 도우미 / 내 지도(My Maps)용 KML·CSV. 일자·종류별로 나눔.
+  var SaveText = {
+    summary: function (count, groups) { return count ? '넣을 장소 ' + count + '곳 · 묶음 ' + groups.length + '개: ' + groups.join(', ') : '넣을 장소가 없습니다. 장소를 먼저 넣으세요.'; },
+    warnings: function (noLoc, skipped) {
+      var short = function (l) { return l.slice(0, 3).join(', ') + (l.length > 3 ? ' 외 ' + (l.length - 3) + '곳' : ''); }, r = [];
+      if (noLoc.length) r.push('위치 없음 ' + noLoc.length + '곳 — 주소나 이름으로 찾습니다: ' + short(noLoc));
+      if (skipped.length) r.push('넣을 수 없음 ' + skipped.length + '곳 — 이름·주소·위치가 모두 비었습니다: ' + short(skipped));
+      return r.join('\n');
+    },
+    help1: function (n) {
+      return "장소를 하나씩 구글 지도로 엽니다. 구글 지도에서 [저장]을 누르고 목록 '" + n + "'을(를) 고르세요. " +
+        "그 목록이 없으면 [새 목록]으로 이 이름을 붙여 넣어 만드세요. (여정노트는 구글 계정의 목록을 확인하거나 만들지 않습니다)";
+    },
+    help2: function (n, file) {
+      return '파일(' + file + ')을 저장한 뒤 PC 브라우저에서 google.com/mymaps → [새 지도 만들기] → [가져오기]로 고르세요. ' +
+        "지도 제목(왼쪽 위 '제목 없는 지도')을 '" + n + "'(으)로 바꾸면 구글 지도 앱 [저장됨] → [지도]에 그 이름으로 보입니다. " +
+        '가져올 때마다 새 지도가 생깁니다(같은 이름 지도가 있어도 합쳐지지 않음). 같은 이름이 있는지는 여정노트가 알 수 없으니 내 지도 목록에서 확인하세요. ' +
+        '휴대폰(안드로이드)에서는 내 지도 가져오기가 안 됩니다.';
+    }
+  };
+  function gsLoad(id) { try { var s = JSON.parse(localStorage.getItem('tn-gsave-' + id) || 'null'); return s && typeof s === 'object' ? s : {}; } catch (e) { return {}; } }
+  function gsStore(id, s) { try { localStorage.setItem('tn-gsave-' + id, JSON.stringify(s)); } catch (e) { /* 저장 안 돼도 화면은 그대로 */ } }
+
+  function renderGsave(seq, id, dayIdx) {
+    $back.hidden = false;
+    return db.getTrip(id).then(function (d) {
+      if (seq !== renderSeq) return;
+      if (!d || d.trip.deleted) { replace('#/'); return; }
+      var ds = TN.dates(d), di = Math.max(0, Math.min(ds.length - 1, dayIdx | 0)), date = ds[di];
+      var st = gsLoad(id);
+      if (typeof st.name !== 'string') st.name = d.trip.name;
+      if (!st.done || typeof st.done !== 'object') st.done = {};
+      $title.textContent = '구글 지도에 목록으로 저장';
+      var dayCount = date ? TN.placesOf(d, date).length : 0, allCount = ds.reduce(function (s, x) { return s + TN.placesOf(d, x).length; }, 0);
+      $app.innerHTML = '<div class="gs"><p class="muted">구글 지도의 \'내 목록\'에 프로그램이 직접 넣는 공식 방법은 없습니다(구글 문서 확인). 아래 두 방법 중 고르세요. 장소는 일자·종류별로 나눠 넣습니다.</p>' +
+        '<label class="f" for="gname">목록 이름</label><input class="t" id="gname" placeholder="예: 제주 맛집" value="' + esc(st.name) + '">' +
+        '<label class="f">범위</label><div class="seg"><button class="btn" id="gall">여행 전체 (' + allCount + '곳)</button><button class="btn" id="gday"' + (date ? '' : ' disabled') + '>' + (di + 1) + '일차만 (' + dayCount + '곳)</button></div>' +
+        '<div class="sum" id="gsum"></div><div class="warn" id="gwarn"></div>' +
+        '<h2>방법 1. 하나씩 저장 — 구글 지도 \'내 목록\'에 진짜로 넣기</h2><p class="help" id="ghelp1"></p>' +
+        '<button class="btn primary" id="gstart">하나씩 저장 시작</button><div id="ghelper" hidden>' +
+        '<div class="muted">구글 지도에서 고를 목록</div><div class="row"><div class="bigname grow" id="gbig"></div><button class="btn" id="gcopy">목록 이름 복사</button></div>' +
+        '<p class="help" id="ghelp3"></p><div class="prog" id="gprog"></div><div id="gitems"></div>' +
+        '<div class="navrow"><button class="btn" id="gprev">◀ 이전</button><a class="btn primary" id="gnext" target="_blank" rel="noopener">다음 열기 ▶</a></div>' +
+        '<button class="btn" id="greset">진행 지우기 (처음부터)</button></div>' +
+        '<h2>방법 2. 내 지도(My Maps)로 한 번에 — 지도 하나로 만들기</h2><p class="help" id="ghelp2"></p>' +
+        '<div class="row"><button class="btn grow" id="gkml">KML 파일 저장 (일자·종류별 폴더)</button><button class="btn grow" id="gcsv">CSV 파일 저장 (묶음 칸)</button></div></div>';
+      var $ = function (x) { return document.getElementById(x); }, plan = null;
+      function listName() { return st.name.trim() || d.trip.name.trim() || '여정노트'; }
+      function dsel() { return st.oneDay && date ? [date] : ds; }
+      function update() {
+        var n = listName(), groups = TN.groups(d, dsel());
+        plan = TN.savePlan(d, dsel());
+        $('gall').className = 'btn' + (st.oneDay && date ? '' : ' primary'); $('gday').className = 'btn' + (st.oneDay && date ? ' primary' : '');
+        $('gsum').textContent = SaveText.summary(plan.items.length, groups.map(function (g) { return g.short + ' ' + g.places.length + '곳'; }));
+        $('gwarn').textContent = SaveText.warnings(plan.noLoc, plan.skipped);
+        $('ghelp1').textContent = SaveText.help1(n);
+        $('ghelp2').textContent = SaveText.help2(n, TN.listFileName(n, 'kml'));
+        $('gstart').disabled = $('gkml').disabled = $('gcsv').disabled = !plan.items.length;
+        $('ghelper').hidden = !st.started || !plan.items.length; $('gstart').hidden = !$('ghelper').hidden;
+        $('gbig').textContent = n;
+        $('ghelp3').textContent = "① [다음 열기]로 장소를 구글 지도에서 엽니다.  ② 구글 지도에서 [저장] → 목록 '" + n + "'을(를) 고릅니다. 없으면 [새 목록]으로 이 이름을 붙여 넣어 만드세요.  ③ 이 화면으로 돌아와 [다음 열기].";
+        var cur = -1, done = 0, h = '', grp = null;
+        plan.items.forEach(function (it, k) {
+          if (it.place.id === st.cur) cur = k;
+          if (st.done[it.place.id]) done++;
+          if (it.group !== grp) { grp = it.group; h += '<div class="grp">' + esc(grp) + '</div>'; }
+          h += '<a class="item' + (it.place.id === st.cur ? ' cur' : '') + '" data-k="' + k + '" href="' + esc(it.url) + '" target="_blank" rel="noopener" title="' + esc(it.label) + '"><span class="ck">' + (st.done[it.place.id] ? '✓' : '') + '</span>' +
+            '<span class="nm">' + it.order + '. ' + esc(it.place.name.trim() || '(이름 없음)') + (it.hasLoc ? '' : ' <span class="muted">(위치 없음)</span>') + '</span></a>';
+        });
+        $('gitems').innerHTML = h;
+        var total = plan.items.length;
+        $('gprog').textContent = '연 장소 ' + done + '/' + total + (cur >= 0 ? ' · 지금: ' + plan.items[cur].label : '') + (done === total && total ? ' · 모두 열었습니다' : '');
+        $('gprev').disabled = cur <= 0;
+        var nx = plan.items[cur + 1];
+        $('gnext').textContent = cur < 0 ? '첫 장소 열기 ▶' : '다음 열기 ▶';
+        if (nx) { $('gnext').href = nx.url; $('gnext').removeAttribute('aria-disabled'); $('gnext').setAttribute('data-k', String(cur + 1)); }
+        else { $('gnext').removeAttribute('href'); $('gnext').setAttribute('aria-disabled', 'true'); $('gnext').removeAttribute('data-k'); }
+        $app.setAttribute('data-gs', done + '/' + total);
+      }
+      function mark(k) { var it = plan.items[k]; if (!it) return; st.cur = it.place.id; st.done[it.place.id] = 1; gsStore(id, st); setTimeout(update, 0); }
+      $('gname').oninput = function () { st.name = this.value; gsStore(id, st); update(); };
+      $('gall').onclick = function () { st.oneDay = false; gsStore(id, st); update(); };
+      $('gday').onclick = function () { st.oneDay = true; gsStore(id, st); update(); };
+      $('gstart').onclick = function () { st.started = true; gsStore(id, st); update(); };
+      $('gcopy').onclick = function () {
+        var n = listName(), ok = function () { $('gcopy').textContent = '복사했습니다 ✓'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(n).then(ok, function () { toast('복사가 안 됩니다. 이름을 길게 눌러 복사하세요'); });
+        else toast('복사가 안 됩니다. 이름을 길게 눌러 복사하세요');
+      };
+      $('gitems').onclick = function (e) { var a = e.target.closest('[data-k]'); if (a) mark(+a.getAttribute('data-k')); };   // 열기는 링크가 함(팝업 차단 없음)
+      $('gnext').onclick = function (e) { var k = this.getAttribute('data-k'); if (k === null) { e.preventDefault(); return; } mark(+k); };
+      $('gprev').onclick = function () {
+        var cur = -1; plan.items.forEach(function (it, k) { if (it.place.id === st.cur) cur = k; });
+        var it = plan.items[cur - 1]; if (!it) return;
+        window.open(it.url, '_blank', 'noopener'); mark(cur - 1);
+      };
+      $('greset').onclick = function () { if (!confirm('연 장소 표시를 지우고 처음부터 할까요?\n(구글 지도에 저장한 것은 그대로입니다)')) return; st.done = {}; st.cur = null; gsStore(id, st); update(); };
+      $('gkml').onclick = function () { saveListFile(d, dsel(), 'kml', listName(), plan); };
+      $('gcsv').onclick = function () { saveListFile(d, dsel(), 'csv', listName(), plan); };
+      update();
+    });
+  }
+
+  function saveListFile(d, ds, kind, listName, plan) {
+    var text = kind === 'csv' ? TN.myMapsCsv(d, ds) : TN.kml(d, ds, listName), name = TN.listFileName(listName, kind);
+    var type = kind === 'csv' ? 'text/csv;charset=utf-8' : 'application/vnd.google-earth.kml+xml', blob = new Blob([text], { type: type }), file = null;
+    try { file = new File([blob], name, { type: type }); } catch (e) { file = null; }
+    var warn = SaveText.warnings(plan.noLoc, plan.skipped), msg = '저장했습니다 (' + plan.items.length + '곳, 일자·종류별): ' + name + (warn ? '\n' + warn : '');
+    var items = [{ label: '파일로 저장', run: function () { download(name, blob); toast(msg, 5000); } }];
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }))
+      items.unshift({ label: '공유로 보내기 (카톡·메일·드라이브 → PC에서 내 지도로 가져오기)', run: function () { navigator.share({ files: [file], title: name }).catch(function () {}); } });
+    sheet('내 지도용 ' + kind.toUpperCase() + ': ' + name, items);
   }
 
   // 손잡이(≡)를 끌어 순서 바꾸기 (손가락·마우스 공통 포인터 이벤트)
@@ -760,13 +878,14 @@
     else if (a[0] === 'place') p = renderPlace(seq, a[1], a[2], /new=1/.test(q));
     else if (a[0] === 'note') p = renderNote(seq, a[1], decodeURIComponent(a[2] || ''));
     else if (a[0] === 'share') p = renderShare(seq);
+    else if (a[0] === 'gsave') p = renderGsave(seq, a[1], +a[2] || 0);
     else p = renderHome(seq);
     return Promise.resolve(p).catch(fail).then(function () { document.documentElement.setAttribute('data-ready', String(seq)); window.scrollTo(0, 0); });
   }
   $back.onclick = function () {
     if (depth > 0) { depth--; history.back(); return; }
     var a = location.hash.replace(/^#\//, '').split(/[/?]/);
-    replace(a[0] === 'place' || a[0] === 'note' || (a[0] === 'edit' && a[1] !== 'new') ? '#/trip/' + a[1] + '/0' : '#/');
+    replace(a[0] === 'gsave' ? '#/trip/' + a[1] + '/' + (a[2] || 0) : a[0] === 'place' || a[0] === 'note' || (a[0] === 'edit' && a[1] !== 'new') ? '#/trip/' + a[1] + '/0' : '#/');
   };
   window.addEventListener('hashchange', route);
   window.TNAPP = { db: db, sync: sync, route: route, openRoute: openRoute, openAppRoute: openAppRoute, addFiles: function (f) { return renderNote.addFiles && renderNote.addFiles(f); },
